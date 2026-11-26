@@ -525,6 +525,9 @@ textarea {
   text-align: left;
   cursor: pointer;
 }
+.category-toggle[aria-expanded='false'] {
+  margin-bottom: 0;
+}
 .category-title {
   flex: 1;
   min-width: 0;
