@@ -10,7 +10,11 @@ export function createOpenAIProvider(apiKey: string, model = DEFAULT_OPENAI_MODE
     model,
     demoMode: false,
     async complete({ system, messages, tools, signal }: LLMRequest): Promise<LLMResponse> {
-      const chat: OpenAI.Chat.ChatCompletionMessageParam[] = [{ role: 'system', content: system }];
+      const chat: OpenAI.Chat.ChatCompletionMessageParam[] = [
+        // Static first, volatile last: OpenAI caches the longest shared prefix automatically.
+        { role: 'system', content: system.static },
+        { role: 'system', content: system.volatile },
+      ];
       for (const m of messages) {
         if (m.role === 'user') chat.push({ role: 'user', content: m.content });
         else if (m.role === 'tool') chat.push({ role: 'tool', tool_call_id: m.toolCallId, content: m.content });
@@ -39,7 +43,13 @@ export function createOpenAIProvider(apiKey: string, model = DEFAULT_OPENAI_MODE
           toolCalls: (msg?.tool_calls ?? []).flatMap((c) =>
             c.type === 'function' ? [{ id: c.id, name: c.function.name, input: safeJson(c.function.arguments) }] : [],
           ),
-          usage: res.usage ? { inputTokens: res.usage.prompt_tokens, outputTokens: res.usage.completion_tokens } : undefined,
+          usage: res.usage
+            ? {
+                inputTokens: res.usage.prompt_tokens,
+                outputTokens: res.usage.completion_tokens,
+                cachedInputTokens: res.usage.prompt_tokens_details?.cached_tokens ?? 0,
+              }
+            : undefined,
         };
       } catch (err) {
         throw toLLMError(err, signal);

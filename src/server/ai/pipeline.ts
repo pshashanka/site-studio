@@ -13,12 +13,18 @@ import {
   type Page,
 } from '../../shared';
 import type { ChatMessage, PendingConfirmation, Store } from '../db';
-import { LLMError, toLLMError, type LLMMessage, type LLMProvider, type LLMResponse, type ToolCall } from '../llm/types';
+import { LLMError, toLLMError, type LLMMessage, type LLMProvider, type LLMResponse, type SystemPrompt, type TokenUsage, type ToolCall } from '../llm/types';
 import { commitOps, sectionLabels, undoChangeset, undoneByMap } from '../service';
 import { describeBlanked, guardOps, type Blanked } from './factGuard';
 import { buildSystemPrompt, historyMessages, RECENT_CHANGESETS, TOOLS } from './prompt';
 
-export const MODEL_TIMEOUT_MS = 30_000;
+export const DEFAULT_MODEL_TIMEOUT_MS = 60_000;
+
+/** Abort limit for one model call (including the SDK's single retry): LLM_TIMEOUT_MS, else 60s. */
+export function modelTimeoutMs(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.LLM_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_MODEL_TIMEOUT_MS;
+}
 const MAX_MODEL_CALLS = 4;
 
 export interface ChatDeps {
@@ -27,7 +33,7 @@ export interface ChatDeps {
   timeoutMs?: number;
   now?: () => Date;
   /** Receives token usage of every model call (used by the eval script). */
-  onUsage?: (u: { inputTokens: number; outputTokens: number }) => void;
+  onUsage?: (u: TokenUsage) => void;
 }
 
 export interface ChatResult {
@@ -112,7 +118,7 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
   for (let call = 0; call < MAX_MODEL_CALLS; call++) {
     let res: LLMResponse;
     try {
-      res = await callModel(llm, system, messages, deps.timeoutMs ?? MODEL_TIMEOUT_MS);
+      res = await callModel(llm, system, messages, deps.timeoutMs ?? modelTimeoutMs());
     } catch (err) {
       const e = toLLMError(err);
       if (e.kind === 'auth') return fail('auth', `The AI provider rejected the API key${e.status ? ` (${e.status})` : ''}. Check the key in .env and restart the server.`);
@@ -150,7 +156,7 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
   return fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
 }
 
-async function callModel(llm: LLMProvider, system: string, messages: LLMMessage[], timeoutMs: number): Promise<LLMResponse> {
+async function callModel(llm: LLMProvider, system: SystemPrompt, messages: LLMMessage[], timeoutMs: number): Promise<LLMResponse> {
   const ac = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {

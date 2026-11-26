@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { canApply, describeChangeset, opsSchema, randomIdGen, sectionLabel, ValidationError, type Op } from '../shared';
 import { runChat } from './ai/pipeline';
 import { Store } from './db';
-import type { LLMProvider } from './llm/types';
+import type { LLMProvider, TokenUsage } from './llm/types';
 import { commitOps, sectionLabels, undoChangeset, undoneByMap } from './service';
 
 export interface AppDeps {
@@ -13,7 +13,7 @@ export interface AppDeps {
   /** Model call timeout; tests shorten it. Default 30s. */
   timeoutMs?: number;
   now?: () => Date;
-  onUsage?: (u: { inputTokens: number; outputTokens: number }) => void;
+  onUsage?: (u: TokenUsage) => void;
 }
 
 export const MAX_CHAT_CHARS = 2000;

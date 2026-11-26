@@ -391,7 +391,7 @@ describe('undo of an already-undone change through chat', () => {
     expect(out.body.changeset).toBeUndefined();
     expect(out.body.reply).toMatch(/already been undone/);
     expect(await app.history()).toHaveLength(before.length);
-    expect(llm.calls.at(-1)!.system).toMatch(/\(already undone\)/);
+    expect(llm.calls.at(-1)!.system.volatile).toMatch(/\(already undone\)/);
   });
 });
 
@@ -443,7 +443,8 @@ describe('fact guard in the pipeline (mock fixtures)', () => {
     const req = llm.calls.at(-1)!;
     expect(req.messages).toHaveLength(11); // last 10 stored turns + this message
     expect(req.messages[0]).toMatchObject({ role: 'user' });
-    expect(req.system).toContain('<page_json>');
+    expect(req.system.volatile).toContain('<page_json>');
+    expect(req.system.static).not.toContain('<page_json>');
     expect(req.tools.map((t) => t.name)).toEqual(['edit_page', 'undo_changeset']);
   });
 });

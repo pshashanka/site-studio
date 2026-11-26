@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../../src/server/app';
 import { openDb } from '../../src/server/db';
-import { LLMError, type LLMProvider, type LLMRequest, type LLMResponse, type ToolCall } from '../../src/server/llm/types';
+import { LLMError, type LLMProvider, type LLMRequest, type LLMResponse, type SystemPrompt, type ToolCall } from '../../src/server/llm/types';
 import type { Changeset, Page } from '../../src/shared';
 
 export type Script = (req: LLMRequest, callNo: number) => LLMResponse | Promise<LLMResponse>;
@@ -30,8 +30,8 @@ export const fail = (kind: 'auth' | 'rate_limit' | 'timeout', status?: number): 
 };
 
 /** Ids listed under RECENT_CHANGESETS in the system prompt, newest first. */
-export function recentIds(system: string): string[] {
-  const block = system.split('RECENT_CHANGESETS')[1]!.split('<page_json>')[0]!;
+export function recentIds(system: SystemPrompt): string[] {
+  const block = system.volatile.split('RECENT_CHANGESETS')[1]!.split('<page_json>')[0]!;
   return [...block.matchAll(/^- (\S+) \[/gm)].map((m) => m[1]!);
 }
 

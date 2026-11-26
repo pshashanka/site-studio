@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fromAnthropicResponse } from './anthropic';
-import { LLMError, type LLMProvider, type LLMRequest, type LLMResponse } from './types';
+import { LLMError, type LLMProvider, type LLMRequest, type LLMResponse, type SystemPrompt } from './types';
 
 type ProviderResponse = Parameters<typeof fromAnthropicResponse>[0];
 
@@ -35,9 +35,10 @@ export function loadFixtures(dir = path.join(here, 'fixtures')): Fixture[] {
 /** An op whose sectionId is this placeholder is repeated once per section currently on the page. */
 const ALL_SECTION_IDS = '{{allSectionIds}}';
 
-/** Section ids on the page the model was shown (the last <page_json> block of the system prompt). */
-function sectionIds(system: string): string[] {
-  const json = system.slice(system.lastIndexOf('<page_json>') + '<page_json>'.length, system.lastIndexOf('</page_json>'));
+/** Section ids on the page the model was shown (the <page_json> block of the volatile prompt). */
+function sectionIds(system: SystemPrompt): string[] {
+  const v = system.volatile;
+  const json = v.slice(v.lastIndexOf('<page_json>') + '<page_json>'.length, v.lastIndexOf('</page_json>'));
   return (JSON.parse(json) as { sections: { id: string }[] }).sections.map((s) => s.id);
 }
 
@@ -81,7 +82,7 @@ export function createMockProvider(fixtures: Fixture[] = loadFixtures()): LLMPro
       const raw = (afterTool && fixture.afterTool) || fixture.response;
       if (!raw) return { text: 'Demo mode fixture has no response.', toolCalls: [] };
       // Placeholders let a fixture refer to ids that only exist at runtime.
-      const latest = /^- (\S+) \[/m.exec(system.split('RECENT_CHANGESETS')[1] ?? '')?.[1] ?? 'none';
+      const latest = /^- (\S+) \[/m.exec(system.volatile.split('RECENT_CHANGESETS')[1] ?? '')?.[1] ?? 'none';
       const json = JSON.stringify(raw).replaceAll('{{latestChangesetId}}', latest);
       const resolved = JSON.parse(json) as ProviderResponse;
       if (json.includes(ALL_SECTION_IDS)) {

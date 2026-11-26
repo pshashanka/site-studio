@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { toLLMError, type LLMMessage, type LLMProvider, type LLMRequest, type LLMResponse, type ToolCall } from './types';
+import { toLLMError, type SystemPrompt, type LLMMessage, type LLMProvider, type LLMRequest, type LLMResponse, type ToolCall } from './types';
 
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
 
@@ -8,7 +8,7 @@ type ContentBlock = { type: string; [key: string]: unknown };
 /** Anthropic Messages content blocks -> neutral response. Also used by the mock to replay provider-shaped fixtures. */
 export function fromAnthropicResponse(res: {
   content: ContentBlock[];
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
 }): LLMResponse {
   const text = res.content
     .filter((b) => b.type === 'text')
@@ -21,8 +21,26 @@ export function fromAnthropicResponse(res: {
   return {
     text: text || undefined,
     toolCalls,
-    usage: res.usage ? { inputTokens: res.usage.input_tokens ?? 0, outputTokens: res.usage.output_tokens ?? 0 } : undefined,
+    usage: res.usage ? usageOf(res.usage) : undefined,
   };
+}
+
+/** Anthropic's input_tokens excludes cache reads and writes; report the total plus the cached part. */
+function usageOf(u: NonNullable<Parameters<typeof fromAnthropicResponse>[0]['usage']>) {
+  const cached = u.cache_read_input_tokens ?? 0;
+  return {
+    inputTokens: (u.input_tokens ?? 0) + cached + (u.cache_creation_input_tokens ?? 0),
+    outputTokens: u.output_tokens ?? 0,
+    cachedInputTokens: cached,
+  };
+}
+
+/** The static block carries the cache breakpoint: tools and static prompt are reused across turns and pages. */
+export function toAnthropicSystem(system: SystemPrompt): Anthropic.TextBlockParam[] {
+  return [
+    { type: 'text', text: system.static, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: system.volatile },
+  ];
 }
 
 export function toAnthropicMessages(messages: LLMMessage[]): Anthropic.MessageParam[] {
@@ -47,7 +65,8 @@ export function toAnthropicMessages(messages: LLMMessage[]): Anthropic.MessagePa
 }
 
 export function createAnthropicProvider(apiKey: string, model = DEFAULT_ANTHROPIC_MODEL): LLMProvider {
-  const client = new Anthropic({ apiKey, maxRetries: 0 });
+  // One retry covers a transient 529/overloaded; the pipeline's own timeout bounds the total wait.
+  const client = new Anthropic({ apiKey, maxRetries: 1 });
   return {
     name: 'anthropic',
     model,
@@ -58,13 +77,13 @@ export function createAnthropicProvider(apiKey: string, model = DEFAULT_ANTHROPI
           {
             model,
             max_tokens: 8192,
-            system,
+            system: toAnthropicSystem(system),
             messages: toAnthropicMessages(messages),
             tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Tool.InputSchema })),
           },
           { signal },
         );
-        return fromAnthropicResponse(res as unknown as { content: ContentBlock[]; usage: { input_tokens: number; output_tokens: number } });
+        return fromAnthropicResponse(res as unknown as Parameters<typeof fromAnthropicResponse>[0]);
       } catch (err) {
         throw toLLMError(err, signal);
       }

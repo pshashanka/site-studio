@@ -18,8 +18,17 @@ export type LLMMessage =
   | { role: 'assistant'; content?: string; toolCalls?: ToolCall[] }
   | { role: 'tool'; toolCallId: string; content: string };
 
+/**
+ * The system prompt in two parts. `static` is identical for every request (role, rules, schemas), so
+ * providers can cache it; `volatile` changes per request (current page, recent changesets).
+ */
+export interface SystemPrompt {
+  static: string;
+  volatile: string;
+}
+
 export interface LLMRequest {
-  system: string;
+  system: SystemPrompt;
   messages: LLMMessage[];
   tools: ToolDef[];
   signal?: AbortSignal;
@@ -30,7 +39,15 @@ export interface LLMResponse {
   toolCalls: ToolCall[];
   /** Example prompts to offer as chips; only the demo-mode fallback sets this. */
   suggestions?: string[];
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: TokenUsage;
+}
+
+export interface TokenUsage {
+  /** All input tokens, cached or not. */
+  inputTokens: number;
+  outputTokens: number;
+  /** The part of inputTokens served from the provider's prompt cache. */
+  cachedInputTokens?: number;
 }
 
 export type ProviderName = 'anthropic' | 'openai' | 'mock';
