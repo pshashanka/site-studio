@@ -1,0 +1,79 @@
+{
+  "prompt": "we are closed Mondays now",
+  "match": [
+    "closed",
+    "monday"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "Marked Monday as closed and changed the About text that said you're open 7 days a week.",
+          "ops": [
+            {
+              "op": "update_section",
+              "sectionId": "sec_hours",
+              "props": {
+                "days": {
+                  "mon": {
+                    "closed": true,
+                    "open": null,
+                    "close": null
+                  },
+                  "tue": {
+                    "closed": false,
+                    "open": "07:00",
+                    "close": "15:00"
+                  },
+                  "wed": {
+                    "closed": false,
+                    "open": "07:00",
+                    "close": "15:00"
+                  },
+                  "thu": {
+                    "closed": false,
+                    "open": "07:00",
+                    "close": "15:00"
+                  },
+                  "fri": {
+                    "closed": false,
+                    "open": "07:00",
+                    "close": "15:00"
+                  },
+                  "sat": {
+                    "closed": false,
+                    "open": "07:00",
+                    "close": "15:00"
+                  },
+                  "sun": {
+                    "closed": false,
+                    "open": "08:00",
+                    "close": "13:00"
+                  }
+                }
+              }
+            },
+            {
+              "op": "update_section",
+              "sectionId": "sec_about",
+              "props": {
+                "body": "We started Maple Street Bakery to bring honest, slow-fermented bread to the neighborhood. Everything is made by hand in small batches, and the ovens are on before sunrise. We're open Tuesday through Sunday, so there's always something warm waiting for you."
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

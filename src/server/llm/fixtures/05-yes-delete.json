@@ -1,0 +1,54 @@
+{
+  "prompt": "yes",
+  "hidden": true,
+  "match": [
+    "yes"
+  ],
+  "afterAssistant": "delete everything",
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "Removed every section from the page. You can undo this from History.",
+          "ops": [
+            {
+              "op": "remove_section",
+              "sectionId": "sec_hero"
+            },
+            {
+              "op": "remove_section",
+              "sectionId": "sec_about"
+            },
+            {
+              "op": "remove_section",
+              "sectionId": "sec_menu"
+            },
+            {
+              "op": "remove_section",
+              "sectionId": "sec_gallery"
+            },
+            {
+              "op": "remove_section",
+              "sectionId": "sec_hours"
+            },
+            {
+              "op": "remove_section",
+              "sectionId": "sec_contact"
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "prompt": "__401__",
+  "hidden": true,
+  "match": [
+    "__401__"
+  ],
+  "error": {
+    "kind": "auth",
+    "status": 401,
+    "message": "401 invalid x-api-key"
+  }
+}

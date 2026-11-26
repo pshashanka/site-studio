@@ -1,0 +1,12 @@
+{
+  "prompt": "__429__",
+  "hidden": true,
+  "match": [
+    "__429__"
+  ],
+  "error": {
+    "kind": "rate_limit",
+    "status": 429,
+    "message": "429 rate limit exceeded"
+  }
+}

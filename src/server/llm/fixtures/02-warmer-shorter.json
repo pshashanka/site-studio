@@ -1,0 +1,36 @@
+{
+  "prompt": "make the about text warmer and shorter",
+  "match": [
+    "about",
+    "warmer"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "Made the About text warmer and shorter.",
+          "ops": [
+            {
+              "op": "update_section",
+              "sectionId": "sec_about",
+              "props": {
+                "body": "Welcome to Maple Street Bakery! We bake honest, slow-fermented bread by hand, in small batches, with the ovens glowing before sunrise. Come on in and find something warm waiting for you."
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

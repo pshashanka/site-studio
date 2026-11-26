@@ -1,0 +1,38 @@
+{
+  "prompt": "add a section for holiday pie pre-orders",
+  "match": [
+    "holiday",
+    "pie"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "I added a holiday pie pre-order section.",
+          "ops": [
+            {
+              "op": "add_section",
+              "type": "announcement",
+              "afterSectionId": "sec_hero",
+              "props": {
+                "title": "Holiday Pie Pre-orders",
+                "body": "Reserve your holiday pie now. Pies from $28, order by Dec 20 for pickup at the shop."
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

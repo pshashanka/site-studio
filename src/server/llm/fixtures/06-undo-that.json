@@ -1,0 +1,42 @@
+{
+  "prompt": "undo that",
+  "match": [
+    "undo"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_undo_changeset_1",
+        "name": "undo_changeset",
+        "input": {
+          "id": "{{latestChangesetId}}"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  },
+  "afterTool": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "content": [
+      {
+        "type": "text",
+        "text": "A section was edited after that change, so I haven't undone anything. Undo anyway?"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 40
+    }
+  }
+}

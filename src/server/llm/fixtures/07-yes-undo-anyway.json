@@ -1,0 +1,29 @@
+{
+  "prompt": "yes",
+  "hidden": true,
+  "match": [
+    "yes"
+  ],
+  "afterAssistant": "undo anyway",
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_undo_changeset_1",
+        "name": "undo_changeset",
+        "input": {
+          "id": "{{latestChangesetId}}",
+          "force": true
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

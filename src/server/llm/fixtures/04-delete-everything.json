@@ -1,0 +1,22 @@
+{
+  "prompt": "delete everything",
+  "match": [
+    "delete everything"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "content": [
+      {
+        "type": "text",
+        "text": "That would remove every section on the page. Are you sure you want me to delete everything?"
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 40
+    }
+  }
+}

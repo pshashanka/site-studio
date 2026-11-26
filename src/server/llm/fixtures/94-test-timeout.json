@@ -1,0 +1,11 @@
+{
+  "prompt": "__timeout__",
+  "hidden": true,
+  "match": [
+    "__timeout__"
+  ],
+  "error": {
+    "kind": "timeout",
+    "message": "Request timed out."
+  }
+}
