@@ -7,7 +7,7 @@ Pure TypeScript (no server, DB or React). Import everything from `src/shared`.
 - Snapshots also carry `type`, `schemaVersion` and `rev` (PLAN lists only exists/props/afterSectionId/index) because a removed section can't be re-added without them.
 - `sectionRegistry[type]` = `{type, label, schemaVersion, schema, defaults()}` (`sections/*.ts`). `lookupSection(type)` returns `{known:false}` for unknown types so renderers can show a fallback. `validateProps(type, props)`. Render/EditForm live in `src/web`, keyed by type.
 - Protected fields are `T | null`; prose may contain `PLACEHOLDER_TOKEN` (`"[?]"`). Every array of objects inside props is an id'd list.
-- `seedPage()` is the Maple Street Bakery page (deterministic ids). Gallery images use picsum.photos URLs.
+- `seedPage()` is the Maple Street Bakery page (deterministic ids). Gallery images use the offline value `src: 'placeholder'` (no remote URLs; the UI draws neutral tiles).
 
 ## Applying changes
 - `applyOps(page, ops, {idGen, restore?}) -> {page, before, after}`. Atomic, pure, throws `ValidationError {code, sectionId?, issues[]}` (`issues` are `path: message` lines for model retry). Positions are anchors (`afterSectionId`, null = top). `rev` bumps once per batch for sections whose props changed, `orderRev` only if the order changed, `version` once per batch. Item-id rule: item ids survive only if already in that section.

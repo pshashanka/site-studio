@@ -38,6 +38,13 @@ describe('describeChangeset', () => {
     expect(line).toMatch(/^About · body: .{57}… → Short\.$/);
   });
 
+  it('a rewrite of long text reports word counts instead of identical-looking truncations', () => {
+    const body = 'We started Maple Street Bakery to bring honest bread to the neighborhood. Everything is made by hand in small batches.';
+    expect(lines([{ op: 'update_section', sectionId: 'sec_about', props: { body } }])).toEqual([
+      'About · text rewritten (42 → 20 words)',
+    ]);
+  });
+
   it('menu: item field change, added item, removed item, matched by id', () => {
     const cats = seed().sections[2]!.props.categories as { id: string; name: string; items: Record<string, unknown>[] }[];
     const pastries = cats[1]!;

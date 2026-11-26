@@ -67,6 +67,9 @@ function diffField(d: FieldDiff): void {
     diffItemList(d);
   } else if (isObj(a) && isObj(b)) {
     for (const key of unionKeys(a, b)) diffField({ ...d, field: key, a: a[key], b: b[key] });
+  } else if (isLongText(a) && isLongText(b)) {
+    const what = `${d.field === 'body' ? 'text' : d.field} rewritten (${wordCount(a)} → ${wordCount(b)} words)`;
+    d.lines.push(d.subject.length ? `${prefix(d)}: ${what}` : `${d.label} · ${what}`);
   } else {
     d.lines.push(`${prefix(d)}: ${d.subject.length ? `${d.field} ` : ''}${format(a, d.field)} → ${format(b, d.field)}`);
   }
@@ -104,6 +107,17 @@ function prefix(d: FieldDiff): string {
 
 // Values -------------------------------------------------------------------
 
+/** Longer strings are summarised, because a truncated before/after of a rewrite looks identical. */
+const LONG_TEXT = 60;
+
+function isLongText(v: unknown): v is string {
+  return typeof v === 'string' && v.length > LONG_TEXT;
+}
+
+function wordCount(text: string): number {
+  return text.trim().split(/\s+/).length;
+}
+
 const PLACEHOLDER_NAME: Record<string, string> = { open: 'time', close: 'time' };
 
 function format(value: unknown, field: string): string {
@@ -112,7 +126,7 @@ function format(value: unknown, field: string): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value === 'string') {
     if (value === '') return '(empty)';
-    return value.length > 60 ? `${value.slice(0, 57)}…` : value;
+    return value.length > LONG_TEXT ? `${value.slice(0, LONG_TEXT - 3)}…` : value;
   }
   return JSON.stringify(value);
 }

@@ -60,10 +60,10 @@ export function seedPage(): Page {
       section('sec_gallery', 'gallery', {
         heading: 'From the bakery',
         images: [
-          { id: 'img_1', src: 'https://picsum.photos/seed/maple-1/800/600', alt: 'Loaves cooling on a rack', caption: 'Fresh out of the oven' },
-          { id: 'img_2', src: 'https://picsum.photos/seed/maple-2/800/600', alt: 'A tray of croissants', caption: 'Croissants at 7am' },
-          { id: 'img_3', src: 'https://picsum.photos/seed/maple-3/800/600', alt: 'The shop counter', caption: 'The front counter' },
-          { id: 'img_4', src: 'https://picsum.photos/seed/maple-4/800/600', alt: 'A slice of apple pie', caption: 'Apple pie, always' },
+          { id: 'img_1', src: 'placeholder', alt: 'Loaves cooling on a rack', caption: 'Fresh out of the oven' },
+          { id: 'img_2', src: 'placeholder', alt: 'A tray of croissants', caption: 'Croissants at 7am' },
+          { id: 'img_3', src: 'placeholder', alt: 'The shop counter', caption: 'The front counter' },
+          { id: 'img_4', src: 'placeholder', alt: 'A slice of apple pie', caption: 'Apple pie, always' },
         ],
       }),
       section('sec_hours', 'hours', {
