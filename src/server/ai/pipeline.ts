@@ -42,7 +42,7 @@ export interface ChatResult {
   /** The changeset this turn created (an `ai` edit, or an `undo`). */
   changeset?: Changeset;
   diff?: string[];
-  blanked?: { kind: string; where: string }[];
+  blanked?: { kind: string; where: string; section: string }[];
   error?: ChatErrorCode;
   /** Example prompts to offer as chips (the demo-mode fallback). */
   suggestions?: string[];
@@ -96,7 +96,7 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
     const assistantMsg = store.addMessage(
       newId(),
       'assistant',
-      { text, ...(nudge ? { nudge } : {}), ...(blanked?.length ? { blanked: blanked.map(({ kind, where }) => ({ kind, where })) } : {}), ...rest },
+      { text, ...(nudge ? { nudge } : {}), ...(blanked?.length ? { blanked: blanked.map(({ kind, where, section }) => ({ kind, where, section })) } : {}), ...rest },
       now().toISOString(),
     );
     if (confirm) store.setPending({ messageId: assistantMsg.id, sectionIds: confirm });
@@ -104,7 +104,7 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
     return {
       reply: [text, nudge].filter(Boolean).join(' '),
       page: store.getPage(),
-      blanked: blanked?.length ? blanked.map(({ kind, where }) => ({ kind, where })) : undefined,
+      blanked: blanked?.length ? blanked.map(({ kind, where, section }) => ({ kind, where, section })) : undefined,
       suggestions: rest.suggestions,
       ...extra,
       messages: [userMsg, assistantMsg],

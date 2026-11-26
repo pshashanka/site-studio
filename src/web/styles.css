@@ -506,6 +506,36 @@ textarea {
 .field textarea {
   resize: vertical;
 }
+.field textarea.autogrow {
+  resize: none;
+  overflow: hidden;
+}
+.category-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--tap);
+  margin-bottom: 8px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.category-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.category-count {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+}
 .day-row {
   margin: 0 0 10px;
   padding: 4px 12px 8px;
@@ -726,6 +756,11 @@ textarea {
 .chat-body > .error {
   margin: 0;
   padding: 6px 16px;
+}
+.demo-hint {
+  margin: 0;
+  padding: 6px 16px 0;
+  font-size: 14px;
 }
 .chat-form {
   display: flex;

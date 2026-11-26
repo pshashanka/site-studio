@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ChatMessage, HistoryEntry } from '../api';
+import { describeLeftBlank } from '../format';
 import { useStudio } from '../state';
 
 function Message({ message, entry, onPick }: { message: ChatMessage; entry?: HistoryEntry; onPick(text: string): void }) {
   const tries = message.suggestions ?? [];
-  const secondary = entry && entry.summary !== message.text ? entry.summary : null;
+  // The reply usually is the summary; show the history summary only when it says something the reply does not.
+  const secondary = entry?.summary && !message.text.includes(entry.summary) ? entry.summary : null;
   return (
     <li className={`msg msg--${message.role}${message.error ? ' msg--error' : ''}`}>
       <p>{tries.length > 0 ? 'Demo mode — try one of these:' : message.text}</p>
@@ -27,7 +29,7 @@ function Message({ message, entry, onPick }: { message: ChatMessage; entry?: His
       {secondary && <p className="msg-summary">{secondary}</p>}
       {message.blanked && message.blanked.length > 0 && (
         <p className="msg-blanked">
-          Left blank for you to fill in: {message.blanked.map((b) => b.where).join(', ')}
+          {describeLeftBlank(message.blanked)}
         </p>
       )}
     </li>
@@ -87,6 +89,9 @@ export function ChatPanel() {
           <p className="error" role="alert">
             {chat.error}
           </p>
+        )}
+        {state.config.demoMode && (
+          <p className="hint demo-hint">Demo mode: replays a few example requests. Add an API key for free text.</p>
         )}
         <form className="chat-form" onSubmit={submit}>
           <input

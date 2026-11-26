@@ -13,6 +13,8 @@ export interface Blanked {
   kind: FactKind;
   structured: boolean;
   sectionType: string;
+  /** The section's own title when it has one ("Holiday Pie Pre-orders"), else its type label. */
+  section: string;
   /** Human-readable location, e.g. "Menu · Apple pie price". */
   where: string;
   original: string;
@@ -239,16 +241,24 @@ export function guardOps(ops: readonly Op[], ctx: GuardContext): GuardResult {
   const blanked: Blanked[] = [];
   const out = ops.map((op): Op => {
     if (op.op === 'update_section') {
-      const type = ctx.page.sections.find((s) => s.id === op.sectionId)?.type;
-      return type ? { ...op, props: guardProps(op.props, type, facts, blanked) } : op;
+      const target = ctx.page.sections.find((s) => s.id === op.sectionId);
+      return target ? { ...op, props: guardProps(op.props, target.type, sectionTitle(target.type, { ...target.props, ...op.props }), facts, blanked) } : op;
     }
-    if (op.op === 'add_section') return { ...op, props: guardProps(op.props, op.type, facts, blanked) };
+    if (op.op === 'add_section') return { ...op, props: guardProps(op.props, op.type, sectionTitle(op.type, op.props), facts, blanked) };
     return op;
   });
   return { ops: out, blanked };
 }
 
-function guardProps(props: Props, type: string, facts: Facts, blanked: Blanked[]): Props {
+function sectionTitle(type: string, props: Props): string {
+  for (const key of ['title', 'heading', 'headline']) {
+    const v = props[key];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return sectionLabel(type);
+}
+
+function guardProps(props: Props, type: string, title: string, facts: Facts, blanked: Blanked[]): Props {
   const label = sectionLabel(type);
   const visit = (node: unknown, key: string, context: { name?: string; path: string }): unknown => {
     if (typeof node === 'string') {
@@ -258,12 +268,12 @@ function guardProps(props: Props, type: string, facts: Facts, blanked: Blanked[]
         if (kind === 'price' && normPrice(node) === null) return node;
         const norm = normalize(kind, node);
         if (norm !== null && facts.allows(kind, [norm], norm)) return node;
-        blanked.push({ kind, structured: true, sectionType: type, where: where(label, context, key), original: node });
+        blanked.push({ kind, structured: true, sectionType: type, section: title, where: where(label, context, key), original: node });
         return null;
       }
       if (SKIP_KEYS.has(key)) return node;
       return guardProse(node, facts, (t) =>
-        blanked.push({ kind: t.kind, structured: false, sectionType: type, where: where(label, context, key), original: t.text }),
+        blanked.push({ kind: t.kind, structured: false, sectionType: type, section: title, where: where(label, context, key), original: t.text }),
       );
     }
     if (Array.isArray(node)) return node.map((v, i) => visit(v, key, { ...context, path: `${context.path}.${i}` }));

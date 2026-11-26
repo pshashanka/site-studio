@@ -65,7 +65,7 @@ export interface ChatContent {
   text: string;
   /** Trailing "fill in the price" style hint; cleared when the change is undone. */
   nudge?: string;
-  blanked?: { kind: string; where: string }[];
+  blanked?: { kind: string; where: string; section: string }[];
   changesetId?: string;
   /** Example prompts offered as chips (the demo-mode fallback reply). */
   suggestions?: string[];

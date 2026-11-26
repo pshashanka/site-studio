@@ -23,7 +23,7 @@ export interface ChatMessage {
   text: string;
   createdAt: string;
   changesetId?: string;
-  blanked?: { kind: string; where: string }[];
+  blanked?: { kind: string; where: string; section: string }[];
   /** Example prompts to offer as chips (the demo-mode fallback reply). */
   suggestions?: string[];
   error?: ChatErrorCode;

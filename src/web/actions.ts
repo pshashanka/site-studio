@@ -1,21 +1,12 @@
 import { deepEqual, sectionLabel, sectionRegistry, type Changeset, type Op, type Page, type Props, type Section, type SectionType } from '../shared';
 import { api, NetworkError } from './api';
 import { clearDraft, loadDraft, type Draft } from './drafts';
+import { describeChange } from './format';
 import { applyChanges, changedProps, hasChanges } from './merge';
 import { createSaveQueue, requestFor } from './saveQueue';
 import type { Event, SheetState, State } from './state';
 
 const findSection = (page: Page, id: string): Section | undefined => page.sections.find((s) => s.id === id);
-
-/** Labels of the sections a changeset touched, e.g. "Hours and About". */
-function touchedLabels(changeset: Changeset): string {
-  const labels = new Set(
-    Object.keys(changeset.after).map((id) => sectionLabel((changeset.after[id]!.exists ? changeset.after : changeset.before)[id]!.type ?? 'section')),
-  );
-  const [first, second, ...rest] = [...labels];
-  if (!second) return first ?? 'the page';
-  return rest.length ? `${first}, ${second} and ${rest.length} more` : `${first} and ${second}`;
-}
 
 /** The first section of the changeset that still exists, in page order. */
 function firstChangedSection(page: Page, changeset: Changeset): string | null {
@@ -287,8 +278,7 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
 
   /** The assistant changed the page: collapse the chat, show the section, pin the change bar. */
   function announce(changeset: Changeset) {
-    const verb = changeset.source === 'undo' ? 'undid' : 'changed';
-    dispatch({ type: 'changeBar', bar: { changesetId: changeset.id, text: `Assistant ${verb} ${touchedLabels(changeset)}`, sectionId: firstChangedSection(page, changeset) } });
+    dispatch({ type: 'changeBar', bar: { changesetId: changeset.id, text: `Assistant ${describeChange(changeset, changeset.source)}`, sectionId: firstChangedSection(page, changeset) } });
     dispatch({ type: 'chat/panel', panel: 'peek' });
     reveal(changeset);
   }
