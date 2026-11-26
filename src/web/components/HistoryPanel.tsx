@@ -22,13 +22,17 @@ export function HistoryPanel() {
                 <time dateTime={entry.createdAt}>{relativeTime(entry.createdAt)}</time>
               </div>
               <ul className="diff-lines">
-                {(entry.diff.length > 0 ? entry.diff : [entry.summary]).map((line) => (
-                  <li key={line}>{line}</li>
+                {(entry.diff.length > 0 ? entry.diff : [entry.summary]).map((line, i) => (
+                  <li key={`${i}:${line}`}>{line}</li>
                 ))}
               </ul>
-              <button type="button" className="btn btn-secondary" onClick={() => void actions.undo(entry.id)}>
-                Undo
-              </button>
+              {entry.undoneBy ? (
+                <p className="hint">Already undone</p>
+              ) : (
+                <button type="button" className="btn btn-secondary" onClick={() => void actions.undo(entry.id)}>
+                  Undo
+                </button>
+              )}
             </li>
           ))}
         </ol>

@@ -139,6 +139,7 @@ textarea {
   white-space: nowrap;
 }
 .save-status--retrying,
+.save-status--unsaved,
 .save-status--failed {
   color: var(--danger);
   font-weight: 600;

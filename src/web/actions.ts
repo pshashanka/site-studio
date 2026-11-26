@@ -66,7 +66,17 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
       toast(`${result.labels.join(', ') || 'The page'} changed in the meantime. Please try again.`);
     } else if (result?.kind === 'rejected') {
       toast(`Couldn't save: ${result.message}`);
+    } else if (result?.kind === 'unsaved') {
+      toast("Couldn't reach the server. Your change is not saved yet; use Retry at the top.");
     }
+  }
+
+  /** Resends the save that gave up after its retries. */
+  async function retrySave() {
+    const result = await queue.retry();
+    if (result?.kind === 'saved') refreshHistory();
+    else if (result?.kind === 'conflict') toast(`${result.labels.join(', ') || 'The page'} changed in the meantime. Please try again.`);
+    else if (result?.kind === 'rejected') toast(`Couldn't save: ${result.message}`);
   }
 
   function moveSection(sectionId: string, direction: 'up' | 'down') {
@@ -139,6 +149,9 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
       refreshHistory();
     } else if (result?.kind === 'rejected') {
       dispatch({ type: 'sheet/patch', patch: { finishing: false, error: `Couldn't save: ${result.message}` } });
+    } else if (result?.kind === 'unsaved') {
+      // The draft stays in the sheet and in localStorage; Done (or Retry) resends it under the same changeset id.
+      dispatch({ type: 'sheet/patch', patch: { finishing: false, error: "Couldn't reach the server. Your changes are kept; press Done to try again." } });
     }
     // On a conflict the server's page is already in place and the sheet shows the prompt.
   }
@@ -256,7 +269,7 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
 
   /** Resolves to true when the message was handled (so the input can be cleared). */
   async function sendChat(message: string): Promise<boolean> {
-    dispatch({ type: 'chat/busy', busy: true, error: null });
+    dispatch({ type: 'chat/busy', busy: true, error: null, pending: message });
     try {
       const reply = await api.send(message);
       setPage(reply.page);
@@ -293,6 +306,7 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
     undo,
     sendChat,
     refreshHistory,
+    retrySave,
     select: (id: string | null) => dispatch({ type: 'select', id }),
     openPicker: (afterSectionId: string | null) => dispatch({ type: 'picker', picker: { afterSectionId } }),
     closePicker: () => dispatch({ type: 'picker', picker: null }),

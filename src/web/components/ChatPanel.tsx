@@ -2,13 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ChatMessage, HistoryEntry } from '../api';
 import { useStudio } from '../state';
 
-/** The mock provider's no-match reply lists example prompts in quotes: offer them as chips. */
-function suggestions(text: string): string[] {
-  return /^Demo mode\b.*\btry:/.test(text) ? [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1]!) : [];
-}
-
 function Message({ message, entry, onPick }: { message: ChatMessage; entry?: HistoryEntry; onPick(text: string): void }) {
-  const tries = suggestions(message.text);
+  const tries = message.suggestions ?? [];
   const secondary = entry && entry.summary !== message.text ? entry.summary : null;
   return (
     <li className={`msg msg--${message.role}${message.error ? ' msg--error' : ''}`}>
@@ -24,8 +19,8 @@ function Message({ message, entry, onPick }: { message: ChatMessage; entry?: His
       )}
       {entry && entry.diff.length > 0 && (
         <ul className="diff-lines">
-          {entry.diff.map((line) => (
-            <li key={line}>{line}</li>
+          {entry.diff.map((line, i) => (
+            <li key={`${i}:${line}`}>{line}</li>
           ))}
         </ul>
       )}
@@ -51,7 +46,7 @@ export function ChatPanel() {
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [chat.messages, chat.busy, open]);
+  }, [chat.messages, chat.busy, chat.pending, open]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -82,6 +77,11 @@ export function ChatPanel() {
           {chat.messages.map((m) => (
             <Message key={m.id} message={m} entry={m.changesetId ? byChangeset.get(m.changesetId) : undefined} onPick={setText} />
           ))}
+          {chat.pending && (
+            <li className="msg msg--user msg--pending">
+              <p>{chat.pending}</p>
+            </li>
+          )}
         </ol>
         {chat.error && (
           <p className="error" role="alert">

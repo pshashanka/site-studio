@@ -51,7 +51,7 @@ export interface State {
   toast: Toast | null;
   changeBar: ChangeBar | null;
   flash: { sectionId: string; nonce: number } | null;
-  chat: { messages: ChatMessage[]; panel: 'peek' | 'open'; busy: boolean; error: string | null };
+  chat: { messages: ChatMessage[]; panel: 'peek' | 'open'; busy: boolean; error: string | null; /** The message being answered, echoed at once. */ pending: string | null };
   history: HistoryEntry[];
   historyOpen: boolean;
 }
@@ -70,7 +70,7 @@ export type Event =
   | { type: 'changeBar'; bar: ChangeBar | null }
   | { type: 'flash'; sectionId: string }
   | { type: 'chat/panel'; panel: 'peek' | 'open' }
-  | { type: 'chat/busy'; busy: boolean; error?: string | null }
+  | { type: 'chat/busy'; busy: boolean; error?: string | null; pending?: string }
   | { type: 'chat/messages'; messages: ChatMessage[] }
   | { type: 'history'; entries: HistoryEntry[] }
   | { type: 'historyOpen'; open: boolean };
@@ -95,7 +95,7 @@ export function initialState({ config, page, messages, history }: Initial): Stat
     toast: null,
     changeBar: null,
     flash: null,
-    chat: { messages, panel: 'peek', busy: false, error: null },
+    chat: { messages, panel: 'peek', busy: false, error: null, pending: null },
     history,
     historyOpen: false,
   };
@@ -130,7 +130,7 @@ export function reducer(state: State, event: Event): State {
     case 'chat/panel':
       return { ...state, chat: { ...state.chat, panel: event.panel } };
     case 'chat/busy':
-      return { ...state, chat: { ...state.chat, busy: event.busy, error: event.error === undefined ? state.chat.error : event.error } };
+      return { ...state, chat: { ...state.chat, busy: event.busy, pending: event.busy ? (event.pending ?? null) : null, error: event.error === undefined ? state.chat.error : event.error } };
     case 'chat/messages':
       return { ...state, chat: { ...state.chat, messages: [...state.chat.messages, ...event.messages] } };
     case 'history':

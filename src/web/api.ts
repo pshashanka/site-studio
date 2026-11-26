@@ -1,4 +1,4 @@
-import type { Changeset, ChangeSource, Op, Page } from '../shared';
+import type { ChatErrorCode, Changeset, ChangeSource, Op, Page } from '../shared';
 
 /** Typed client for the JSON API. The server is authoritative: every page it returns replaces the client's copy. */
 
@@ -17,8 +17,6 @@ export interface SaveRequest {
   ops: Op[];
 }
 
-export type ChatErrorCode = 'busy' | 'auth' | 'failed' | 'conflict' | 'unavailable';
-
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -26,6 +24,8 @@ export interface ChatMessage {
   createdAt: string;
   changesetId?: string;
   blanked?: { kind: string; where: string }[];
+  /** Example prompts to offer as chips (the demo-mode fallback reply). */
+  suggestions?: string[];
   error?: ChatErrorCode;
 }
 
@@ -35,6 +35,8 @@ export interface HistoryEntry {
   summary: string;
   createdAt: string;
   diff: string[];
+  /** Set when an undo changeset currently reverses this one; it is not offered Undo again. */
+  undoneBy?: string;
 }
 
 export interface ChatReply {
@@ -43,6 +45,7 @@ export interface ChatReply {
   changeset?: Changeset;
   diff?: string[];
   error?: ChatErrorCode;
+  suggestions?: string[];
   messages: ChatMessage[];
 }
 
@@ -64,6 +67,7 @@ interface Body {
   messages?: ChatMessage[];
   issues?: string[];
   error?: string;
+  message?: string;
 }
 
 interface Raw {
@@ -94,7 +98,7 @@ function toWriteResult({ status, data }: Raw): WriteResult {
   if (status === 200) return { kind: 'saved', page: data.page!, changeset: data.changeset!, diff: data.diff ?? [] };
   if (status === 409) return { kind: 'conflict', page: data.page!, labels: data.conflictLabels ?? [] };
   if (status >= 500) throw new NetworkError(`server error (${status})`);
-  const detail = Array.isArray(data.issues) ? data.issues.join('; ') : data.error;
+  const detail = Array.isArray(data.issues) ? data.issues.join('; ') : (data.message ?? data.error);
   return { kind: 'rejected', message: String(detail ?? 'The change was rejected.') };
 }
 
