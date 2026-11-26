@@ -1,0 +1,288 @@
+import { z } from 'zod';
+import {
+  applyOps,
+  canApply,
+  captureBase,
+  opsSchema,
+  randomIdGen,
+  ValidationError,
+  type Changeset,
+  type IdGen,
+  type Op,
+  type Page,
+} from '../../shared';
+import type { ChatMessage, Store } from '../db';
+import { LLMError, toLLMError, type LLMMessage, type LLMProvider, type LLMResponse, type ToolCall } from '../llm/types';
+import { commitOps, sectionLabels, undoChangeset } from '../service';
+import { describeBlanked, guardOps, type Blanked } from './factGuard';
+import { buildSystemPrompt, historyMessages, RECENT_CHANGESETS, TOOLS } from './prompt';
+
+export const MODEL_TIMEOUT_MS = 30_000;
+const MAX_MODEL_CALLS = 4;
+
+export type ChatErrorCode = 'busy' | 'auth' | 'failed' | 'conflict' | 'unavailable';
+
+export interface ChatDeps {
+  store: Store;
+  llm: LLMProvider;
+  timeoutMs?: number;
+  now?: () => Date;
+  /** Receives token usage of every model call (used by the eval script). */
+  onUsage?: (u: { inputTokens: number; outputTokens: number }) => void;
+}
+
+export interface ChatResult {
+  reply: string;
+  page: Page;
+  /** The changeset this turn created (an `ai` edit, or an `undo`). */
+  changeset?: Changeset;
+  diff?: string[];
+  blanked?: { kind: string; where: string }[];
+  error?: ChatErrorCode;
+  /** The stored user + assistant messages of this turn. */
+  messages: ChatMessage[];
+}
+
+const editInput = z.object({ summary: z.string().optional(), ops: z.array(z.unknown()) });
+const undoInput = z.object({ id: z.string().min(1), force: z.boolean().optional() });
+
+type Step =
+  | { kind: 'done'; result: Omit<ChatResult, 'reply' | 'messages' | 'page'> & { stored: StoredAssistant } }
+  | { kind: 'retry'; errors: string[] }
+  | { kind: 'tool_result'; content: string; conflictId: string; conflictText: string };
+
+interface StoredAssistant {
+  text: string;
+  nudge?: string;
+  blanked?: Blanked[];
+  changesetId?: string;
+  asked?: boolean;
+  undoConflict?: { id: string };
+  error?: ChatErrorCode;
+}
+
+export async function runChat(deps: ChatDeps, message: string): Promise<ChatResult> {
+  const { store, llm } = deps;
+  const now = deps.now ?? (() => new Date());
+  const newId = randomIdGen('msg');
+  const idGen = randomIdGen('s');
+  const csId = randomIdGen('cs');
+
+  const transcript = store.listMessages();
+  const last = transcript[transcript.length - 1];
+  const prevAssistant = last?.role === 'assistant' ? last : undefined;
+
+  // Pin the base when the prompt is built: edits she makes during the model call are then detected.
+  const snapshot = store.getPage();
+  const base = captureBase(snapshot);
+  const recent = store.listChangesets(RECENT_CHANGESETS);
+  const system = buildSystemPrompt(snapshot, recent);
+  const messages: LLMMessage[] = [...historyMessages(transcript), { role: 'user', content: message }];
+
+  const userMsg = store.addMessage(newId(), 'user', { text: message }, now().toISOString());
+  const finish = (stored: StoredAssistant, extra: Omit<ChatResult, 'reply' | 'messages' | 'page'> = {}): ChatResult => {
+    const { text, nudge, blanked, ...rest } = stored;
+    const assistantMsg = store.addMessage(
+      newId(),
+      'assistant',
+      { text, ...(nudge ? { nudge } : {}), ...(blanked?.length ? { blanked: blanked.map(({ kind, where }) => ({ kind, where })) } : {}), ...rest },
+      now().toISOString(),
+    );
+    return {
+      reply: [text, nudge].filter(Boolean).join(' '),
+      page: store.getPage(),
+      blanked: blanked?.length ? blanked.map(({ kind, where }) => ({ kind, where })) : undefined,
+      ...extra,
+      messages: [userMsg, assistantMsg],
+    };
+  };
+  const fail = (error: ChatErrorCode, text: string) => finish({ text, error }, { error });
+
+  let retries = 1;
+  let conflict: { id: string; text: string } | undefined;
+
+  for (let call = 0; call < MAX_MODEL_CALLS; call++) {
+    let res: LLMResponse;
+    try {
+      res = await callModel(llm, system, messages, deps.timeoutMs ?? MODEL_TIMEOUT_MS);
+    } catch (err) {
+      const e = toLLMError(err);
+      if (e.kind === 'auth') return fail('auth', `The AI provider rejected the API key${e.status ? ` (${e.status})` : ''}. Check the key in .env and restart the server.`);
+      if (e.kind === 'rate_limit' || e.kind === 'timeout') return fail('busy', 'The assistant is busy, try again in a moment.');
+      return fail('failed', `The assistant ran into a problem: ${e.message}`);
+    }
+    if (res.usage) deps.onUsage?.(res.usage);
+
+    if (res.toolCalls.length === 0) {
+      const text = res.text?.trim() || "Sorry, I didn't catch that. What would you like to change?";
+      if (conflict) return finish({ text, asked: true, undoConflict: { id: conflict.id } });
+      return finish({ text, asked: /\?\s*$/.test(text) });
+    }
+
+    const step = handleToolCalls(res, { ...deps, now, idGen, csId, snapshot, base, recent, message, prevAssistant });
+    if (step.kind === 'done') {
+      const { stored, ...extra } = step.result;
+      return finish(stored, extra);
+    }
+    // Feed the outcome back to the model as tool results and let it respond.
+    const results = res.toolCalls.map((c, i) => ({
+      role: 'tool' as const,
+      toolCallId: c.id,
+      content: i === 0 ? (step.kind === 'retry' ? `Error: ${step.errors.join('; ')}. Fix this and call the tool again.` : step.content) : 'Not executed.',
+    }));
+    if (step.kind === 'retry') {
+      if (retries-- <= 0) return fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
+    } else {
+      conflict = { id: step.conflictId, text: step.conflictText };
+    }
+    messages.push({ role: 'assistant', content: res.text, toolCalls: res.toolCalls }, ...results);
+  }
+
+  if (conflict) return finish({ text: conflict.text, asked: true, undoConflict: { id: conflict.id } });
+  return fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
+}
+
+async function callModel(llm: LLMProvider, system: string, messages: LLMMessage[], timeoutMs: number): Promise<LLMResponse> {
+  const ac = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ac.abort();
+      reject(new LLMError('timeout', `No response within ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([llm.complete({ system, messages: [...messages], tools: TOOLS, signal: ac.signal }), timeout]);
+  } catch (err) {
+    throw toLLMError(err, ac.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface Ctx extends ChatDeps {
+  now: () => Date;
+  idGen: IdGen;
+  csId: IdGen;
+  snapshot: Page;
+  base: ReturnType<typeof captureBase>;
+  recent: Changeset[];
+  message: string;
+  prevAssistant: ChatMessage | undefined;
+}
+
+function handleToolCalls(res: LLMResponse, ctx: Ctx): Step {
+  const edits = res.toolCalls.filter((c) => c.name === 'edit_page');
+  if (edits.length > 0) return handleEdit(edits, res.text, ctx);
+  const undo = res.toolCalls.find((c) => c.name === 'undo_changeset');
+  if (undo) return handleUndo(undo, res.text, ctx);
+  return { kind: 'retry', errors: [`Unknown tool "${res.toolCalls[0]!.name}". Use edit_page or undo_changeset`] };
+}
+
+function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step {
+  const { store, snapshot, base, message, prevAssistant } = ctx;
+
+  // 1. Parse + Zod + id rules (dry run against the page the model saw).
+  const ops: Op[] = [];
+  const summaries: string[] = [];
+  for (const call of calls) {
+    const input = editInput.safeParse(call.input);
+    if (!input.success) return { kind: 'retry', errors: issueLines(input.error, 'input') };
+    const parsed = opsSchema.safeParse(input.data.ops);
+    if (!parsed.success) return { kind: 'retry', errors: issueLines(parsed.error, 'ops') };
+    ops.push(...(parsed.data as Op[]));
+    if (input.data.summary?.trim()) summaries.push(input.data.summary.trim());
+  }
+  try {
+    applyOps(snapshot, ops, { idGen: ctx.idGen });
+  } catch (err) {
+    if (err instanceof ValidationError) return { kind: 'retry', errors: err.issues.length ? err.issues.map((i) => `${err.sectionId ?? ''} ${i}`.trim()) : [err.message] };
+    throw err;
+  }
+
+  // 2. Rebase against the snapshot: did she edit a section I'm touching while I worked?
+  const current = store.getPage();
+  const rebase = canApply(current, base, ops);
+  if (!rebase.ok) {
+    const labels = [...new Set(sectionLabels(rebase.sectionIds, current))];
+    const text = labels.length
+      ? `You edited ${joinNames(labels)} while I was working — try again?`
+      : 'The page layout changed while I was working — try again?';
+    return { kind: 'done', result: { error: 'conflict', stored: { text, error: 'conflict' } } };
+  }
+
+  // 3. Server-enforced safety rule: no mass delete without a prior confirmation question.
+  const removed = new Set(ops.flatMap((o) => (o.op === 'remove_section' ? [o.sectionId] : [])));
+  if (removed.size * 2 > current.sections.length && !prevAssistant?.asked) {
+    const text = `That would remove ${removed.size} of ${current.sections.length} sections. Are you sure you want me to go ahead?`;
+    return { kind: 'done', result: { stored: { text, asked: true } } };
+  }
+
+  // 4. Fact guard, then re-validate by applying.
+  const guarded = guardOps(ops, { message, page: current, recent: ctx.recent });
+  const summary = summaries.join(' ') || text?.trim() || 'Updated the page.';
+  let applied;
+  try {
+    applied = commitOps(store, {
+      source: 'ai',
+      summary,
+      ops: guarded.ops,
+      baseVersion: snapshot.version,
+      idGen: ctx.idGen,
+      changesetId: ctx.csId(),
+      now: ctx.now,
+    });
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      return { kind: 'done', result: { error: 'conflict', stored: { text: 'The page changed while I was working — try again?', error: 'conflict' } } };
+    }
+    throw err;
+  }
+  const nudge = describeBlanked(guarded.blanked) ?? undefined;
+  return {
+    kind: 'done',
+    result: {
+      changeset: applied.changeset,
+      diff: applied.diff,
+      stored: { text: summary, nudge, blanked: guarded.blanked, changesetId: applied.changeset.id },
+    },
+  };
+}
+
+function handleUndo(call: ToolCall, text: string | undefined, ctx: Ctx): Step {
+  const { store, recent, prevAssistant } = ctx;
+  const input = undoInput.safeParse(call.input);
+  if (!input.success) return { kind: 'retry', errors: issueLines(input.error, 'input') };
+  const { id, force } = input.data;
+
+  if (!recent.some((c) => c.id === id)) {
+    return { kind: 'retry', errors: [`"${id}" is not one of the recent changesets (${recent.map((c) => c.id).join(', ') || 'none'})`] };
+  }
+  if (force && prevAssistant?.undoConflict?.id !== id) {
+    return { kind: 'retry', errors: ['force is only allowed after the owner confirmed an undo that reported a conflict; call without force'] };
+  }
+
+  const out = undoChangeset(store, id, { force, idGen: ctx.idGen, changesetId: ctx.csId, now: ctx.now });
+  if (out.ok) {
+    return {
+      kind: 'done',
+      result: { changeset: out.changeset, diff: out.diff, stored: { text: text?.trim() || out.changeset.summary, changesetId: out.changeset.id } },
+    };
+  }
+  if (out.status === 404) return { kind: 'retry', errors: [`Changeset ${id} no longer exists`] };
+  const names = joinNames([...new Set(out.conflictLabels)]);
+  return {
+    kind: 'tool_result',
+    conflictId: id,
+    conflictText: `${names} was edited after that change. Undo anyway?`,
+    content: JSON.stringify({ ok: false, conflict: true, editedSince: out.conflictLabels, message: `${names} was edited since that change, so nothing was undone. Ask the owner whether to undo anyway.` }),
+  };
+}
+
+function issueLines(error: z.ZodError, prefix: string): string[] {
+  return error.issues.slice(0, 8).map((i) => `${[prefix, ...i.path].join('.')}: ${i.message}`);
+}
+
+function joinNames(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? 'a section') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
