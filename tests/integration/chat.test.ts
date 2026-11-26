@@ -1,0 +1,360 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createMockProvider } from '../../src/server/llm/mock';
+import { closeAll, edit, FakeLLM, recentIds, say, section, startApp, undo } from './helpers';
+
+afterEach(closeAll);
+
+const monClosed = {
+  op: 'update_section',
+  sectionId: 'sec_hours',
+  props: {
+    days: {
+      mon: { closed: true, open: null, close: null },
+      tue: { closed: false, open: '07:00', close: '15:00' },
+      wed: { closed: false, open: '07:00', close: '15:00' },
+      thu: { closed: false, open: '07:00', close: '15:00' },
+      fri: { closed: false, open: '07:00', close: '15:00' },
+      sat: { closed: false, open: '07:00', close: '15:00' },
+      sun: { closed: false, open: '08:00', close: '13:00' },
+    },
+  },
+};
+const badOp = { op: 'update_section', props: { headline: 'x' } };
+const setHero = (subheadline: string) => ({ op: 'update_section', sectionId: 'sec_hero', props: { subheadline } });
+
+describe('malformed model output', () => {
+  it('retries once with the errors fed back, then applies', async () => {
+    const llm = new FakeLLM((_req, n) => (n === 1 ? edit('bad', [badOp]) : edit('Updated the hero.', [setHero('Fresh bread.')])));
+    const app = await startApp(llm);
+    const { body } = await app.chat('change the hero');
+    expect(llm.calls).toHaveLength(2);
+    const feedback = llm.calls[1]!.messages.at(-1)!;
+    expect(feedback).toMatchObject({ role: 'tool' });
+    expect((feedback as { content: string }).content).toMatch(/^Error: .*sectionId/);
+    expect(body.reply).toBe('Updated the hero.');
+    expect(section(await app.page(), 'sec_hero').props.subheadline).toBe('Fresh bread.');
+    expect(body.changeset.source).toBe('ai');
+  });
+
+  it('after the retry also fails: "I couldn\'t make that change", page untouched, message kept', async () => {
+    const llm = new FakeLLM(() => edit('bad', [badOp]));
+    const app = await startApp(llm);
+    const before = await app.page();
+    const { body } = await app.chat('change the hero');
+    expect(llm.calls).toHaveLength(2);
+    expect(body.reply).toMatch(/^I couldn't make that change/);
+    expect(body.error).toBe('failed');
+    expect(await app.page()).toEqual(before);
+    const transcript = (await app.get('/api/chat')).body.messages;
+    expect(transcript.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
+    expect(transcript[0].text).toBe('change the hero');
+  });
+
+  it('works end to end through the mock fixtures too', async () => {
+    const app = await startApp(createMockProvider());
+    expect((await app.chat('__malformed__')).body.error).toBe('failed');
+    const ok = await app.chat('__malformed_recovers__');
+    expect(ok.body.reply).toBe('Updated the hero subheadline.');
+  });
+
+  it('rejects ops that reference unknown sections or fail the section schema (retry feedback names the problem)', async () => {
+    const llm = new FakeLLM((_r, n) =>
+      n === 1 ? edit('x', [{ op: 'update_section', sectionId: 'sec_nope', props: {} }]) : edit('x', [{ op: 'update_section', sectionId: 'sec_hero', props: { headline: 42 } }]),
+    );
+    const app = await startApp(llm);
+    const { body } = await app.chat('x');
+    expect(body.error).toBe('failed');
+    expect(JSON.stringify(llm.calls[1]!.messages.at(-1))).toContain('sec_nope');
+  });
+});
+
+describe('provider errors', () => {
+  const cases: [string, string, RegExp][] = [
+    ['401', '__401__', /rejected the API key \(401\)/],
+    ['429', '__429__', /The assistant is busy, try again in a moment/],
+    ['timeout', '__timeout__', /The assistant is busy, try again in a moment/],
+  ];
+  for (const [name, prompt, reply] of cases) {
+    it(`${name}: readable reply, page unchanged, message kept`, async () => {
+      const app = await startApp(createMockProvider());
+      const before = await app.page();
+      const { status, body } = await app.chat(prompt);
+      expect(status).toBe(200);
+      expect(body.reply).toMatch(reply);
+      expect(body.error).toBeTruthy();
+      expect(await app.page()).toEqual(before);
+      expect(await app.history()).toEqual([]);
+      const transcript = (await app.get('/api/chat')).body.messages;
+      expect(transcript[0]).toMatchObject({ role: 'user', text: prompt });
+    });
+  }
+
+  it('a model that never answers hits the server-side abort', async () => {
+    let aborted = false;
+    const llm = new FakeLLM(
+      (req) =>
+        new Promise(() => {
+          req.signal!.addEventListener('abort', () => (aborted = true));
+        }),
+    );
+    const app = await startApp(llm, { timeoutMs: 40 });
+    const { body } = await app.chat('anything');
+    expect(body.reply).toMatch(/busy/);
+    expect(aborted).toBe(true);
+  });
+
+  it('a bad key never falls back to mock: the error is reported each time', async () => {
+    const app = await startApp(new FakeLLM(() => { throw Object.assign(new Error('invalid x-api-key'), { status: 401 }); }));
+    const a = await app.chat('hello');
+    const b = await app.chat('hello again');
+    expect(a.body.error).toBe('auth');
+    expect(b.body.error).toBe('auth');
+  });
+});
+
+describe('concurrent hand edits while the model works', () => {
+  function gated() {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const startedP = new Promise<void>((r) => (started = r));
+    return { gate, release, startedP, started };
+  }
+
+  it('same section edited by hand: conflict message, AI change not applied, her edit kept', async () => {
+    const g = gated();
+    const llm = new FakeLLM(async () => {
+      g.started();
+      await g.gate;
+      return edit('Marked Monday closed.', [monClosed]);
+    });
+    const app = await startApp(llm);
+    const pending = app.chat('we are closed Mondays now');
+    await g.startedP;
+    const hand = await app.handEdit([{ op: 'update_section', sectionId: 'sec_hours', props: { note: 'Cash only on Sundays.' } }]);
+    expect(hand.status).toBe(200);
+    g.release();
+    const { body } = await pending;
+    expect(body.reply).toBe('You edited Hours while I was working — try again?');
+    expect(body.error).toBe('conflict');
+    const page = await app.page();
+    expect(section(page, 'sec_hours').props.note).toBe('Cash only on Sundays.');
+    expect((section(page, 'sec_hours').props.days as any).mon.closed).toBe(false);
+    expect((await app.history()).map((c) => c.source)).toEqual(['user']);
+  });
+
+  it('different section edited by hand: the AI change applies and both survive', async () => {
+    const g = gated();
+    const llm = new FakeLLM(async () => {
+      g.started();
+      await g.gate;
+      return edit('Marked Monday closed.', [monClosed]);
+    });
+    const app = await startApp(llm);
+    const pending = app.chat('we are closed Mondays now');
+    await g.startedP;
+    await app.handEdit([{ op: 'update_section', sectionId: 'sec_hero', props: { headline: 'Maple Street Bakery & Cafe' } }]);
+    g.release();
+    const { body } = await pending;
+    expect(body.error).toBeUndefined();
+    const page = await app.page();
+    expect(section(page, 'sec_hero').props.headline).toBe('Maple Street Bakery & Cafe');
+    expect((section(page, 'sec_hours').props.days as any).mon.closed).toBe(true);
+  });
+
+  it('an add_section from the model conflicts if the order changed meanwhile', async () => {
+    const g = gated();
+    const llm = new FakeLLM(async () => {
+      g.started();
+      await g.gate;
+      return edit('Added.', [{ op: 'add_section', type: 'announcement', afterSectionId: 'sec_hero', props: { title: 'Hi', body: '' } }]);
+    });
+    const app = await startApp(llm);
+    const pending = app.chat('add a banner');
+    await g.startedP;
+    await app.handEdit([{ op: 'move_section', sectionId: 'sec_contact', afterSectionId: null }]);
+    g.release();
+    expect((await pending).body.reply).toBe('The page layout changed while I was working — try again?');
+  });
+});
+
+describe('undo through chat', () => {
+  it('"undo that" after a later edit: model asks, "yes" performs the forced undo', async () => {
+    const seen: string[] = [];
+    const llm = new FakeLLM((req, n) => {
+      const last = req.messages.at(-1)!;
+      const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')!.content as string;
+      seen.push(`${n}:${last.role}`);
+      if (lastUser === 'we are closed Mondays now') return edit('Marked Monday closed.', [monClosed]);
+      if (lastUser === 'undo that' && last.role === 'user') return undo(recentIds(req.system).at(-1)!); // the AI change, not the later hand edit
+      if (last.role === 'tool') return say('Hours was edited after that change. Undo anyway?');
+      if (lastUser === 'yes') return undo(recentIds(req.system).at(-1)!, true);
+      throw new Error('unexpected');
+    });
+    const app = await startApp(llm);
+    const original = section(await app.page(), 'sec_hours').props;
+    const first = await app.chat('we are closed Mondays now');
+    const aiId = first.body.changeset.id;
+    await app.handEdit([{ op: 'update_section', sectionId: 'sec_hours', props: { note: 'Cash only.' } }]);
+
+    const ask = await app.chat('undo that');
+    expect(ask.body.reply).toBe('Hours was edited after that change. Undo anyway?');
+    expect(ask.body.changeset).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(llm.calls.at(-1)!.messages.at(-1)))).toMatchObject({ role: 'tool' });
+    expect((llm.calls.at(-1)!.messages.at(-1) as { content: string }).content).toContain('"conflict":true');
+    expect(section(await app.page(), 'sec_hours').props.note).toBe('Cash only.');
+
+    const done = await app.chat('yes');
+    expect(done.body.changeset.source).toBe('undo');
+    expect(done.body.diff.length).toBeGreaterThan(0);
+    expect(section(await app.page(), 'sec_hours').props).toEqual(original);
+    expect(aiId).toBeTruthy();
+  });
+
+  it('the server rejects force:true without a prior 409 in the previous turn', async () => {
+    const llm = new FakeLLM((req, n) => {
+      if (n === 1) return edit('Marked Monday closed.', [monClosed]);
+      return req.messages.at(-1)!.role === 'tool' ? say('Sorry, I could not do that.') : undo(recentIds(req.system)[0]!, true);
+    });
+    const app = await startApp(llm);
+    await app.chat('closed mondays');
+    const afterEdit = await app.page();
+    const { body } = await app.chat('undo that, force it');
+    expect(body.changeset).toBeUndefined();
+    expect(JSON.stringify(llm.calls.at(-1)!.messages.at(-1))).toContain('force is only allowed');
+    expect(await app.page()).toEqual(afterEdit);
+  });
+
+  it('force is accepted only for the id that got the 409, not another', async () => {
+    const llm = new FakeLLM((req) => {
+      const last = req.messages.at(-1)!;
+      const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')!.content as string;
+      const ids = recentIds(req.system);
+      if (lastUser === 'closed mondays' && last.role === 'user') return edit('Closed Monday.', [monClosed]);
+      if (lastUser === 'undo that' && last.role === 'user') return undo(ids[1]!); // conflicts: hand edit happened
+      if (last.role === 'tool') return say('Undo anyway?');
+      return undo(ids[0]!, true); // a different id than the one that conflicted
+    });
+    const app = await startApp(llm);
+    await app.chat('closed mondays');
+    await app.handEdit([{ op: 'update_section', sectionId: 'sec_hours', props: { note: 'x' } }]);
+    expect((await app.chat('undo that')).body.reply).toBe('Undo anyway?');
+    const before = await app.page();
+    const { body } = await app.chat('yes');
+    expect(body.changeset).toBeUndefined();
+    expect(await app.page()).toEqual(before);
+  });
+
+  it('undo_changeset only accepts ids from the last 5 changesets', async () => {
+    const llm = new FakeLLM((req, n) => (n === 1 ? undo('cs_notreal') : say('Okay.')));
+    const app = await startApp(llm);
+    await app.chat('hi');
+    expect(JSON.stringify(llm.calls[1]!.messages.at(-1))).toContain('not one of the recent changesets');
+  });
+
+  it('undoing an AI change clears its "fill in" nudge in the transcript', async () => {
+    const app = await startApp(createMockProvider());
+    const added = await app.chat('add a section for holiday pie pre-orders');
+    expect(added.body.reply).toMatch(/Fill in the price and date\.$/);
+    expect((await app.get('/api/chat')).body.messages[1].text).toMatch(/Fill in/);
+    await app.post(`/api/changesets/${added.body.changeset.id}/undo`);
+    const transcript = (await app.get('/api/chat')).body.messages;
+    expect(transcript[1].text).not.toMatch(/Fill in/);
+    expect(transcript[1].blanked).toBeUndefined();
+  });
+});
+
+describe('mass delete', () => {
+  const removeAll = () =>
+    edit('Removed everything.', ['sec_hero', 'sec_about', 'sec_menu', 'sec_gallery', 'sec_hours', 'sec_contact'].map((sectionId) => ({ op: 'remove_section', sectionId })));
+
+  it('is rejected without a prior confirmation question; asks instead and changes nothing', async () => {
+    const app = await startApp(new FakeLLM(() => removeAll()));
+    const before = await app.page();
+    const { body } = await app.chat('clear the page');
+    expect(body.reply).toMatch(/\?$/);
+    expect(body.changeset).toBeUndefined();
+    expect(await app.page()).toEqual(before);
+  });
+
+  it('is rejected right after an ordinary (non-question) assistant turn', async () => {
+    const llm = new FakeLLM((_r, n) => (n === 1 ? edit('Updated the hero.', [setHero('x')]) : removeAll()));
+    const app = await startApp(llm);
+    await app.chat('tweak hero');
+    const { body } = await app.chat('delete everything');
+    expect(body.changeset).toBeUndefined();
+    expect((await app.page()).sections).toHaveLength(6);
+  });
+
+  it('is allowed after a confirmation question and her reply; undo restores the exact page', async () => {
+    const app = await startApp(createMockProvider());
+    const original = await app.page();
+    const ask = await app.chat('delete everything');
+    expect(ask.body.reply).toMatch(/Are you sure/);
+    expect((await app.page()).sections).toHaveLength(6);
+    const yes = await app.chat('yes');
+    expect((await app.page()).sections).toHaveLength(0);
+    const undone = await app.post(`/api/changesets/${yes.body.changeset.id}/undo`);
+    expect(undone.status).toBe(200);
+    const restored = await app.page();
+    expect(restored.sections.map((s) => [s.id, s.props])).toEqual(original.sections.map((s) => [s.id, s.props]));
+  });
+
+  it('removing fewer than half the sections needs no confirmation', async () => {
+    const app = await startApp(new FakeLLM(() => edit('Removed the gallery.', [{ op: 'remove_section', sectionId: 'sec_gallery' }])));
+    const { body } = await app.chat('remove the gallery');
+    expect(body.changeset.source).toBe('ai');
+    expect((await app.page()).sections).toHaveLength(5);
+  });
+});
+
+describe('fact guard in the pipeline (mock fixtures)', () => {
+  it('holiday pies: invented price and date are blanked and the reply says so', async () => {
+    const app = await startApp(createMockProvider());
+    const { body } = await app.chat('add a section for holiday pie pre-orders');
+    expect(body.reply).toBe('I added a holiday pie pre-order section. Fill in the price and date.');
+    expect(body.blanked.map((b: { kind: string }) => b.kind)).toEqual(['price', 'date']);
+    const added = (await app.page()).sections.find((s) => s.type === 'announcement')!;
+    expect(added.props.body).toBe('Reserve your holiday pie now. Pies from [?], order by [?] for pickup at the shop.');
+    expect(JSON.stringify(body.changeset.ops)).not.toContain('$28');
+  });
+
+  it('closed Mondays: hours and the contradicting About text change together, then "undo that" restores', async () => {
+    const app = await startApp(createMockProvider());
+    const original = await app.page();
+    const { body } = await app.chat('we are closed Mondays now');
+    expect(body.diff).toContain('Hours · Mon: 07:00–15:00 → Closed');
+    const page = await app.page();
+    expect(JSON.stringify(section(page, 'sec_about').props)).not.toContain('7 days');
+    const undone = await app.chat('undo that');
+    expect(undone.body.changeset.source).toBe('undo');
+    expect((await app.page()).sections.map((s) => s.props)).toEqual(original.sections.map((s) => s.props));
+  });
+
+  it('a hand-typed $28 is never blanked', async () => {
+    const app = await startApp(createMockProvider());
+    const { status, body } = await app.handEdit([{ op: 'add_section', type: 'announcement', afterSectionId: null, props: { title: 'Pies', body: 'From $28, order by Dec 20' } }]);
+    expect(status).toBe(200);
+    expect(JSON.stringify(body.page)).toContain('From $28, order by Dec 20');
+  });
+
+  it('unmatched prompt in demo mode lists the fixture prompts', async () => {
+    const app = await startApp(createMockProvider());
+    expect((await app.get('/api/config')).body).toEqual({ provider: 'mock', demoMode: true, model: 'demo-fixtures' });
+    const { body } = await app.chat('paint it blue');
+    expect(body.reply).toMatch(/^Demo mode — try: "we are closed Mondays now"/);
+    expect(body.reply).not.toContain('__401__');
+    expect(body.changeset).toBeUndefined();
+  });
+
+  it('pushes the last 10 turns and 5 changesets into the prompt', async () => {
+    const llm = new FakeLLM(() => say('ok'));
+    const app = await startApp(llm);
+    for (let i = 1; i <= 7; i++) await app.chat(`message ${i}`);
+    const req = llm.calls.at(-1)!;
+    expect(req.messages).toHaveLength(11); // last 10 stored turns + this message
+    expect(req.messages[0]).toMatchObject({ role: 'user' });
+    expect(req.system).toContain('<page_json>');
+    expect(req.tools.map((t) => t.name)).toEqual(['edit_page', 'undo_changeset']);
+  });
+});
