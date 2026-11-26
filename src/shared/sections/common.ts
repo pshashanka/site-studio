@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import type { SectionType } from '../types';
 
 /** Inline token for a blanked fact inside prose. Rendered as an amber chip. */
 export const PLACEHOLDER_TOKEN = '[?]';
 
 export interface SectionModule<Schema extends z.ZodType = z.ZodType> {
-  readonly type: SectionType;
+  /** Must equal this module's key in the registry; the registry's own type is the single list of section types. */
+  readonly type: string;
   readonly label: string;
   readonly schemaVersion: 1;
   readonly schema: Schema;

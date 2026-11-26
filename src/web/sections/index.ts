@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { lookupSection, type Props, type SectionType } from '../../shared';
+import { isKnownSectionType, type Props, type SectionType } from '../../shared';
 import { AboutSection } from './AboutSection';
 import { AnnouncementSection } from './AnnouncementSection';
 import { ContactSection } from './ContactSection';
@@ -23,7 +23,7 @@ function view<P>(Render: ComponentType<{ props: P }>, EditForm: ComponentType<Ed
   return { Render, EditForm } as unknown as SectionView;
 }
 
-/** The web half of the section registry; adding a type is one entry here plus its shared module. */
+/** The web half of the section registry. Typed over every SectionType, so a type without a view does not compile. */
 const views: Record<SectionType, SectionView> = {
   hero: view(HeroSection, fieldListForm([
     { key: 'headline', label: 'Headline' },
@@ -50,6 +50,5 @@ const views: Record<SectionType, SectionView> = {
 
 /** The view for a section type, or null for a type this build doesn't know. */
 export function viewFor(type: string): SectionView | null {
-  const found = lookupSection(type);
-  return found.known ? views[found.module.type] : null;
+  return isKnownSectionType(type) ? views[type] : null;
 }

@@ -2,17 +2,6 @@
 
 export type Props = Record<string, unknown>;
 
-export const SECTION_TYPES = [
-  'hero',
-  'about',
-  'menu',
-  'gallery',
-  'hours',
-  'contact',
-  'announcement',
-] as const;
-export type SectionType = (typeof SECTION_TYPES)[number];
-
 export interface Section {
   id: string;
   /** A string, not SectionType: a stored page may hold a type this build doesn't know. */

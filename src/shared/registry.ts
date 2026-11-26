@@ -1,6 +1,5 @@
 import type { z } from 'zod';
-import type { Props, SectionType } from './types';
-import { SECTION_TYPES } from './types';
+import type { Props } from './types';
 import type { SectionModule } from './sections/common';
 import { heroSection } from './sections/hero';
 import { aboutSection } from './sections/about';
@@ -10,8 +9,11 @@ import { hoursSection } from './sections/hours';
 import { contactSection } from './sections/contact';
 import { announcementSection } from './sections/announcement';
 
-/** Adding a section type = one new module + one line here. */
-export const sectionRegistry: Record<SectionType, SectionModule> = {
+/**
+ * The single list of section types. Adding one = a new module in ./sections plus one line here;
+ * the web's `views` map is typed `Record<SectionType, ...>`, so the compiler then requires its view.
+ */
+export const sectionRegistry = {
   hero: heroSection,
   about: aboutSection,
   menu: menuSection,
@@ -19,7 +21,10 @@ export const sectionRegistry: Record<SectionType, SectionModule> = {
   hours: hoursSection,
   contact: contactSection,
   announcement: announcementSection,
-};
+} satisfies { [K: string]: SectionModule };
+
+export type SectionType = keyof typeof sectionRegistry;
+export const SECTION_TYPES = Object.keys(sectionRegistry) as SectionType[];
 
 export function isKnownSectionType(type: string): type is SectionType {
   return (SECTION_TYPES as readonly string[]).includes(type);
