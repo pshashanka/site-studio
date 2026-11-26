@@ -189,19 +189,31 @@ async function main() {
   }
   console.log(`Evaluating ${llm.name} / ${llm.model}: ${cases.length} prompts x ${RUNS} runs`);
 
-  const rows: { name: string; passes: number; tokens: number; calls: number; failures: string[] }[] = [];
+  const rows: { name: string; passes: number; input: number; cached: number; output: number; calls: number; failures: string[] }[] = [];
   for (const c of cases) {
-    const row = { name: c.name, passes: 0, tokens: 0, calls: 0, failures: [] as string[] };
+    const row = { name: c.name, passes: 0, input: 0, cached: 0, output: 0, calls: 0, failures: [] as string[] };
     for (let i = 0; i < RUNS; i++) {
       const store = new Store(openDb(':memory:'));
       c.setup?.(store);
       const seed = store.getPage();
       const turns: ChatResult[] = [];
-      let tokens = 0;
       for (const message of c.messages) {
-        turns.push(await runChat({ store, llm, onUsage: (u) => ((tokens += u.inputTokens + u.outputTokens), row.calls++) }, message));
+        turns.push(
+          await runChat(
+            {
+              store,
+              llm,
+              onUsage: (u) => {
+                row.input += u.inputTokens;
+                row.cached += u.cachedInputTokens ?? 0;
+                row.output += u.outputTokens;
+                row.calls++;
+              },
+            },
+            message,
+          ),
+        );
       }
-      row.tokens += tokens;
       const failures = c.check({ store, seed, turns });
       const errored = turns.find((t) => t.error && t.error !== 'conflict');
       if (errored) failures.push(`pipeline error: ${errored.error} (${errored.reply})`);
@@ -220,11 +232,11 @@ async function main() {
     `Provider \`${llm.name}\`, model \`${llm.model}\`, ${new Date().toISOString().slice(0, 10)}. ${cases.length} prompts x ${RUNS} runs, each from a fresh seeded page. Overall: ${total}/${cases.length * RUNS}.`,
     '',
     'Assertions are structural (which sections changed, values, question vs action). Quality of tone ("warmer") is judged by a human, not by this script.',
-    'Tokens per edit = input + output tokens summed over all model calls of a run (including retries), averaged over runs.',
+    'Token columns are summed over all model calls of a run (including retries) and averaged over runs. Input is the total input; cached is the part of it served from the provider prompt cache (the static prompt is identical on every call, so most of it should be cached after the first call within the provider cache window).',
     '',
-    '| Prompt | Pass rate | Avg tokens per run | Model calls per run |',
-    '|---|---|---|---|',
-    ...rows.map((r) => `| ${r.name.replaceAll('|', '\\|')} | ${r.passes}/${RUNS} | ${Math.round(r.tokens / RUNS)} | ${(r.calls / RUNS).toFixed(1)} |`),
+    '| Prompt | Pass rate | Avg input tokens | of which cached | Avg output tokens | Model calls per run |',
+    '|---|---|---|---|---|---|',
+    ...rows.map((r) => `| ${r.name.replaceAll('|', '\\|')} | ${r.passes}/${RUNS} | ${Math.round(r.input / RUNS)} | ${Math.round(r.cached / RUNS)} | ${Math.round(r.output / RUNS)} | ${(r.calls / RUNS).toFixed(1)} |`),
     '',
     '## Failures',
     '',
