@@ -10,12 +10,14 @@ The reviews forced these changes from my first instincts:
 2. **Anchor ids instead of indexes** for section positions, so a stale client cannot land a section in the wrong place.
 3. **The fact guard moved from the prompt into code.** A first version in the prompt was not enough. The guard's normalization was added after it rejected the brief's own example prompts.
 4. **Chat memory and an `undo_changeset` tool**, so "undo that" calls the real undo rather than rebuilding old values from the model's memory.
-5. **A thin end-to-end slice first**: the "closed Mondays" flow on a phone, before widening to the other section types and features.
+5. **A thin end-to-end slice first** was the plan: the "closed Mondays" flow on a phone, before widening. It was not followed; see Implementation.
 6. **The OpenAI adapter kept**, because the brief says "OpenAI or Claude". It sits behind the same provider interface.
 
 ## Implementation
 
 Implementation was delegated to Claude Code agents, coordinated by Claude Opus. Haiku handled the scaffold, docs and end-to-end tests. Sonnet handled the core model, the server and AI pipeline, and the web app. Each stage was verified before the next began: typecheck, tests, and headless-browser checks.
+
+**Deviation from the plan.** The plan called for a thin vertical slice first, with commits showing that order. In practice the agents worked layer by layer (shared, then server, then web, then tests), so the commit history is layered and the first working end-to-end flow only existed once the web layer landed. The e2e tests came last, not first. A pre-submission review caught the mismatch; the plan text was corrected rather than the history rewritten.
 
 ## Gaps in what the AI produced
 

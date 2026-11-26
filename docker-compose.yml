@@ -2,7 +2,10 @@ services:
   app:
     build: .
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:3000"
+    environment:
+      # The container always listens on 3000; PORT in .env only changes the host side of the mapping.
+      PORT: "3000"
     env_file:
       - path: .env
         required: false

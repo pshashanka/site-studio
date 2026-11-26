@@ -16,7 +16,7 @@ Open http://localhost:3000. On your phone, use your computer's LAN IP instead, e
 - `we are closed Mondays now`
 - `make the about text warmer and shorter`
 - `add a section for holiday pie pre-orders`
-- `delete everything` (asks for confirmation, then `yes`)
+- `delete everything` (the server asks for confirmation, then `yes`)
 - `undo that`
 
 Anything else gets a list of these suggestions.
@@ -45,8 +45,8 @@ Set in `.env` (see `.env.example`). Without `.env`, the defaults apply.
 | `LLM_PROVIDER` | auto | `anthropic`, `openai` or `mock`. Auto picks Anthropic if `ANTHROPIC_API_KEY` is set, else OpenAI if `OPENAI_API_KEY` is set, else `mock` (Demo mode). An explicit provider without its key stops startup with a clear error. |
 | `ANTHROPIC_API_KEY` | none | Key for Claude. |
 | `OPENAI_API_KEY` | none | Key for OpenAI. |
-| `LLM_MODEL` | `claude-sonnet-5-5` / `gpt-5.5` | Model for the chosen provider. |
-| `PORT` | `3000` | HTTP port. |
+| `LLM_MODEL` | `claude-sonnet-5-5` (Anthropic); OpenAI: a placeholder default | Model for the chosen provider. For OpenAI, set `LLM_MODEL` to a model your key has access to; the built-in default is not guaranteed to exist for your account. |
+| `PORT` | `3000` | HTTP port for local runs. With Docker the container always listens on 3000; `PORT` in `.env` changes only the host side of the mapping (`${PORT:-3000}:3000`). |
 | `DB_PATH` | `./data/site-studio.db` | SQLite file. Docker mounts `./data`. |
 
 A key that is present but invalid is reported as an error in the chat. It never silently falls back to Demo mode.
@@ -65,6 +65,7 @@ src/web/      React + Vite phone UI, talks to /api
 - The page is typed data (one module per section type), not HTML.
 - Hand edits and AI edits are both changesets of ops, applied by the same reducer.
 - The server is authoritative (page, changesets and chat in SQLite). Saves carry section revisions; stale ones are rejected with 409.
+- A batch that would remove more than half the sections is held by the server, which asks the owner and applies it only on the next turn after she replies (never because the model asked something).
 - The AI pipeline pins the base revision before the model call, runs Zod validation and the fact guard, then applies or rejects the batch as a whole.
 - Undo is a new all-or-nothing changeset. Undoing an older change is refused, with a prompt, if the touched sections changed since.
 
@@ -72,7 +73,8 @@ Design details: [docs/PLAN.md](docs/PLAN.md).
 
 ## Known limitations
 
-- **Fact guard:** coincidental matches pass (a $4.50 pie price when a croissant already costs $4.50). Copying Saturday's hours onto Monday unasked is not caught.
+- **Fact guard:** in structured fields (price, phone, email, address, hours) an invented value becomes null. In prose it blanks prices, clock times, phone numbers, emails and month-name dates ("Dec 20"; numeric "12/20" is not matched, so "1/2 cup" is safe). Street addresses in prose are not detected. Coincidental matches pass (a $4.50 pie price when a croissant already costs $4.50), and copying Saturday's hours onto Monday unasked is not caught.
+- **No auth or rate limiting on `/api/*`.** Fine for a single-owner demo; do not expose it beyond your LAN.
 - **Lost saves:** a move or delete still retrying when the tab closes can be lost. Sheets are saved with a `keepalive` request when the tab hides. No automated test covers this; check it by hand.
 - **Phone behaviour:** the iOS keyboard handling was not verified on a real iPhone in this build.
 - **No offline editing.**

@@ -134,7 +134,7 @@
   - In dev, Vite proxies to Express.
 - **Running it**: one command, `docker compose up --build` (node:22.13-slim or later, `env_file: .env`, port 3000). For local work, `npm i && npm run dev`.
 - **Why**: TypeScript end to end, so one set of schemas validates hand edits, AI ops and DB writes. No paid services, and no native modules.
-- **Commits** follow the build order in §8: first a thin, working end-to-end slice, then widening. The history shows that order.
+- **Commits** were meant to follow the build order in §8: first a thin, working end-to-end slice, then widening. As built, agents worked by layer (shared, server, web, tests), so the history is layered; see AI_USAGE.md.
 - **AI_USAGE.md**: kept as I go, logging where I overrode the AI. For example, I rejected an HTML page model, replaced a design with one tool per op with `edit_page`, and replaced index positions with anchor ids.
 
 ## 7. How I convince myself it works
