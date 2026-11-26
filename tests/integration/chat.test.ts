@@ -253,7 +253,7 @@ describe('undo through chat', () => {
   });
 
   it('undoing an AI change clears its "fill in" nudge in the transcript', async () => {
-    const app = await startApp(createMockProvider());
+    const app = await startApp(new FakeLLM(() => inventedPie()));
     const added = await app.chat('add a section for holiday pie pre-orders');
     expect(added.body.reply).toMatch(/Fill in the price and date\.$/);
     expect((await app.get('/api/chat')).body.messages[1].text).toMatch(/Fill in/);
@@ -395,15 +395,93 @@ describe('undo of an already-undone change through chat', () => {
   });
 });
 
-describe('fact guard in the pipeline (mock fixtures)', () => {
-  it('holiday pies: invented price and date are blanked and the reply says so', async () => {
-    const app = await startApp(createMockProvider());
+/** A scripted model that invents a price and a date, as a real one might. */
+const inventedPie = () =>
+  edit('I added a holiday pie pre-order section.', [
+    {
+      op: 'add_section',
+      type: 'announcement',
+      afterSectionId: 'sec_hero',
+      props: { title: 'Holiday Pie Pre-orders', body: 'Reserve your holiday pie now. Pies from $28, order by Dec 20 for pickup at the shop.' },
+    },
+  ]);
+
+describe('fact guard in the pipeline', () => {
+  it('invented price and date are blanked and the reply says so', async () => {
+    const app = await startApp(new FakeLLM(() => inventedPie()));
     const { body } = await app.chat('add a section for holiday pie pre-orders');
     expect(body.reply).toBe('I added a holiday pie pre-order section. Fill in the price and date.');
     expect(body.blanked.map((b: { kind: string }) => b.kind)).toEqual(['price', 'date']);
     const added = (await app.page()).sections.find((s) => s.type === 'announcement')!;
     expect(added.props.body).toBe('Reserve your holiday pie now. Pies from [?], order by [?] for pickup at the shop.');
     expect(JSON.stringify(body.changeset.ops)).not.toContain('$28');
+  });
+
+  it('a price the owner typed is kept, not blanked', async () => {
+    const app = await startApp(new FakeLLM(() => inventedPie()));
+    const { body } = await app.chat('add a section for holiday pie pre-orders, pies from $28, order by Dec 20');
+    expect(body.blanked).toBeUndefined();
+    expect(JSON.stringify(body.changeset.ops)).toContain('$28');
+  });
+});
+
+describe('demo-mode fixtures (mock provider, full pipeline)', () => {
+  it('holiday pies: the fixture itself leaves price and date as [?], so nothing is blanked', async () => {
+    const app = await startApp(createMockProvider());
+    const { body } = await app.chat('add a section for holiday pie pre-orders');
+    expect(body.reply).toBe('I added a holiday pie pre-order section. Fill in the price and date.');
+    expect(body.blanked).toBeUndefined();
+    const added = (await app.page()).sections.find((s) => s.type === 'announcement')!;
+    expect(added.props.body).toBe('Reserve your holiday pie now. Pies from [?], order by [?] for pickup at the shop.');
+  });
+
+  it('price change: "change the croissant price to $4.75" updates that item only', async () => {
+    const app = await startApp(createMockProvider());
+    const { body } = await app.chat('change the croissant price to $4.75');
+    expect(body.error).toBeUndefined();
+    expect(body.blanked).toBeUndefined();
+    expect(body.diff).toEqual(['Menu · Butter croissant: price 4.00 → 4.75']);
+    const items = (section(await app.page(), 'sec_menu').props.categories as any[]).flatMap((c) => c.items);
+    expect(items.find((i) => i.id === 'itm_croissant').price).toBe('4.75');
+    expect(items.find((i) => i.id === 'itm_sourdough').price).toBe('8.00');
+  });
+
+  it('price change works for any item on the page', async () => {
+    const app = await startApp(createMockProvider());
+    const { body } = await app.chat('set the oat latte price to 5.50');
+    expect(body.reply).toMatch(/Oat latte/);
+    const items = (section(await app.page(), 'sec_menu').props.categories as any[]).flatMap((c) => c.items);
+    expect(items.find((i) => i.id === 'itm_latte').price).toBe('5.50');
+  });
+
+  it('price change for an item that is not on the page falls back to the demo list', async () => {
+    const app = await startApp(createMockProvider());
+    const { body } = await app.chat('change the lasagna price to $9');
+    expect(body.changeset).toBeUndefined();
+    expect(body.suggestions).toContain('change the croissant price to $4.75');
+  });
+
+  it('closing early on Christmas Eve: notes it on Hours with a [?] time and asks for the time', async () => {
+    const app = await startApp(createMockProvider());
+    const { body } = await app.chat("we're closing early on Christmas Eve");
+    expect(body.error).toBeUndefined();
+    expect(body.reply).toMatch(/What time will you close\?$/);
+    const note = String(section(await app.page(), 'sec_hours').props.note);
+    expect(note).toContain('Christmas Eve');
+    expect(note).toContain('[?]');
+    expect(note).toContain('Breads sell out early');
+  });
+
+  it('"make it sound more fun" rewrites the tagline and the About text', async () => {
+    const app = await startApp(createMockProvider());
+    const before = await app.page();
+    const { body } = await app.chat('make it sound more fun');
+    expect(body.error).toBeUndefined();
+    const page = await app.page();
+    expect(section(page, 'sec_hero').props.subheadline).not.toBe(section(before, 'sec_hero').props.subheadline);
+    expect(section(page, 'sec_about').props.body).not.toBe(section(before, 'sec_about').props.body);
+    expect(section(page, 'sec_hero').props.headline).toBe('Maple Street Bakery');
+    expect(body.blanked).toBeUndefined();
   });
 
   it('closed Mondays: hours and the contradicting About text change together, then "undo that" restores', async () => {

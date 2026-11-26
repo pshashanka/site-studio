@@ -19,6 +19,10 @@ Each file is one `Fixture` (see `../mock.ts`):
 - `error`: simulate a 401 / 429 / timeout instead of a response.
 - `hidden`: test-only (names starting `9x-test-`); not shown in the "Demo mode - try:" list.
 
-The "holiday pie" fixture deliberately invents "$28" and "Dec 20" so the fact guard visibly
-blanks them. The "closed Mondays" fixture edits both the hours and the About text that says
-"open 7 days a week". No match returns "Demo mode - try: ..." listing the visible prompts.
+The "holiday pie" fixture leaves the price and date as "[?]" itself (it does not invent facts); the
+fact guard is covered separately by integration tests with a scripted model that does invent them.
+The "closed Mondays" fixture edits both the hours and the About text that says "open 7 days a week".
+"Closing early on Christmas Eve" notes it on Hours with a "[?]" time and asks for the time.
+The price-change request ("change the croissant price to $4.75") is built in `../mock.ts` from the page,
+so it works for any menu item name on the page. No match returns "Demo mode - try: ..." listing the
+visible prompts.

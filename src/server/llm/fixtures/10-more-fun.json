@@ -1,0 +1,43 @@
+{
+  "prompt": "make it sound more fun",
+  "match": [
+    "more",
+    "fun"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "Gave the tagline and the About text a more playful voice.",
+          "ops": [
+            {
+              "op": "update_section",
+              "sectionId": "sec_hero",
+              "props": {
+                "subheadline": "Warm bread, flaky pastry, and absolutely zero chill about butter."
+              }
+            },
+            {
+              "op": "update_section",
+              "sectionId": "sec_about",
+              "props": {
+                "body": "Maple Street Bakery started with one big idea: bread should be a little bit magical. We shape every loaf by hand, give the dough all the time it wants, and fire up the ovens before the sun is even out of bed. Come hungry, leave with a warm bag and a grin."
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

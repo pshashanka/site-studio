@@ -1,0 +1,36 @@
+{
+  "prompt": "we're closing early on Christmas Eve",
+  "match": [
+    "christmas",
+    "eve"
+  ],
+  "response": {
+    "id": "msg_fixture",
+    "type": "message",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "I added a Christmas Eve early-closing note to your hours. What time will you close?",
+          "ops": [
+            {
+              "op": "update_section",
+              "sectionId": "sec_hours",
+              "props": {
+                "note": "Breads sell out early; come by before noon. We close early on Christmas Eve, at [?]."
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 2100,
+      "output_tokens": 240
+    }
+  }
+}

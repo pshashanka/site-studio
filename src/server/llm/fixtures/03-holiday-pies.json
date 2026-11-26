@@ -15,7 +15,7 @@
         "id": "toolu_fixture_edit_page_1",
         "name": "edit_page",
         "input": {
-          "summary": "I added a holiday pie pre-order section.",
+          "summary": "I added a holiday pie pre-order section. Fill in the price and date.",
           "ops": [
             {
               "op": "add_section",
@@ -23,7 +23,7 @@
               "afterSectionId": "sec_hero",
               "props": {
                 "title": "Holiday Pie Pre-orders",
-                "body": "Reserve your holiday pie now. Pies from $28, order by Dec 20 for pickup at the shop."
+                "body": "Reserve your holiday pie now. Pies from [?], order by [?] for pickup at the shop."
               }
             }
           ]
