@@ -264,20 +264,31 @@ describe('undo through chat', () => {
   });
 });
 
-describe('mass delete', () => {
-  const removeAll = () =>
-    edit('Removed everything.', ['sec_hero', 'sec_about', 'sec_menu', 'sec_gallery', 'sec_hours', 'sec_contact'].map((sectionId) => ({ op: 'remove_section', sectionId })));
+describe('mass delete (server-enforced confirmation)', () => {
+  const ALL = ['sec_hero', 'sec_about', 'sec_menu', 'sec_gallery', 'sec_hours', 'sec_contact'];
+  const removeIds = (ids: string[]) => edit('Removed sections.', ids.map((sectionId) => ({ op: 'remove_section', sectionId })));
+  const removeAll = () => removeIds(ALL);
 
-  it('is rejected without a prior confirmation question; asks instead and changes nothing', async () => {
+  it('is held back with the server\'s own question and changes nothing', async () => {
     const app = await startApp(new FakeLLM(() => removeAll()));
     const before = await app.page();
     const { body } = await app.chat('clear the page');
-    expect(body.reply).toMatch(/\?$/);
+    expect(body.reply).toBe('That would remove 6 of 6 sections. Are you sure you want me to go ahead?');
     expect(body.changeset).toBeUndefined();
     expect(await app.page()).toEqual(before);
   });
 
-  it('is rejected right after an ordinary (non-question) assistant turn', async () => {
+  it('a question the model asks itself does not unlock it ("Do you like tea?" bypass)', async () => {
+    const llm = new FakeLLM((req, n) => (n === 1 ? say('Do you like tea?') : removeAll()));
+    const app = await startApp(llm);
+    await app.chat('hello');
+    const { body } = await app.chat('delete everything');
+    expect(body.changeset).toBeUndefined();
+    expect(body.reply).toMatch(/Are you sure/);
+    expect((await app.page()).sections).toHaveLength(6);
+  });
+
+  it('is rejected right after an ordinary assistant turn', async () => {
     const llm = new FakeLLM((_r, n) => (n === 1 ? edit('Updated the hero.', [setHero('x')]) : removeAll()));
     const app = await startApp(llm);
     await app.chat('tweak hero');
@@ -286,18 +297,45 @@ describe('mass delete', () => {
     expect((await app.page()).sections).toHaveLength(6);
   });
 
-  it('is allowed after a confirmation question and her reply; undo restores the exact page', async () => {
-    const app = await startApp(createMockProvider());
+  it('is applied on the turn after the server asked, and undo restores the exact page', async () => {
+    const app = await startApp(new FakeLLM(() => removeAll()));
     const original = await app.page();
-    const ask = await app.chat('delete everything');
-    expect(ask.body.reply).toMatch(/Are you sure/);
-    expect((await app.page()).sections).toHaveLength(6);
+    expect((await app.chat('delete everything')).body.changeset).toBeUndefined();
     const yes = await app.chat('yes');
+    expect(yes.body.changeset.source).toBe('ai');
     expect((await app.page()).sections).toHaveLength(0);
     const undone = await app.post(`/api/changesets/${yes.body.changeset.id}/undo`);
     expect(undone.status).toBe(200);
-    const restored = await app.page();
-    expect(restored.sections.map((s) => [s.id, s.props])).toEqual(original.sections.map((s) => [s.id, s.props]));
+    expect((await app.page()).sections.map((s) => [s.id, s.props])).toEqual(original.sections.map((s) => [s.id, s.props]));
+  });
+
+  it('a different turn in between clears the confirmation', async () => {
+    const llm = new FakeLLM((_r, n) => (n === 3 ? removeAll() : n === 2 ? say('Sure, what else?') : removeAll()));
+    const app = await startApp(llm);
+    await app.chat('delete everything'); // asks
+    await app.chat('actually, wait'); // does not confirm: pending cleared
+    const { body } = await app.chat('yes');
+    expect(body.changeset).toBeUndefined();
+    expect(body.reply).toMatch(/Are you sure/);
+    expect((await app.page()).sections).toHaveLength(6);
+  });
+
+  it('a batch that removes more than was confirmed asks again', async () => {
+    const llm = new FakeLLM((_r, n) => (n === 1 ? removeIds(ALL.slice(0, 4)) : removeAll()));
+    const app = await startApp(llm);
+    await app.chat('delete most things');
+    const { body } = await app.chat('yes');
+    expect(body.changeset).toBeUndefined();
+    expect((await app.page()).sections).toHaveLength(6);
+  });
+
+  it('a smaller batch than the confirmed set is applied', async () => {
+    const llm = new FakeLLM((_r, n) => (n === 1 ? removeAll() : removeIds(ALL.slice(0, 4))));
+    const app = await startApp(llm);
+    await app.chat('delete everything');
+    const { body } = await app.chat('yes');
+    expect(body.changeset.source).toBe('ai');
+    expect((await app.page()).sections).toHaveLength(2);
   });
 
   it('removing fewer than half the sections needs no confirmation', async () => {
@@ -305,6 +343,55 @@ describe('mass delete', () => {
     const { body } = await app.chat('remove the gallery');
     expect(body.changeset.source).toBe('ai');
     expect((await app.page()).sections).toHaveLength(5);
+  });
+
+  it('demo flow: add holiday pie, delete everything, yes, undo restores exactly the pre-delete page', async () => {
+    const app = await startApp(createMockProvider());
+    await app.chat('add a section for holiday pie pre-orders');
+    const beforeDelete = await app.page();
+    expect(beforeDelete.sections).toHaveLength(7);
+    const ask = await app.chat('delete everything');
+    expect(ask.body.reply).toBe('That would remove 7 of 7 sections. Are you sure you want me to go ahead?');
+    expect((await app.page()).sections).toHaveLength(7);
+    const yes = await app.chat('yes');
+    expect((await app.page()).sections).toHaveLength(0);
+    // A second "yes" has nothing pending and says so, rather than failing.
+    const again = await app.chat('yes');
+    expect(again.body.reply).toMatch(/nothing waiting/i);
+    expect(again.body.error).toBeUndefined();
+    const undone = await app.post(`/api/changesets/${yes.body.changeset.id}/undo`);
+    expect(undone.status).toBe(200);
+    const after = await app.page();
+    expect(after.sections.map((s) => [s.id, s.type, s.props])).toEqual(beforeDelete.sections.map((s) => [s.id, s.type, s.props]));
+  });
+
+  it('demo "undo that" twice: the second undoes the undo, never errors', async () => {
+    const app = await startApp(createMockProvider());
+    await app.chat('we are closed Mondays now');
+    await app.chat('undo that');
+    const second = await app.chat('undo that');
+    expect(second.body.error).toBeUndefined();
+    expect(second.body.changeset.summary).toMatch(/^Restored: /);
+  });
+});
+
+describe('undo of an already-undone change through chat', () => {
+  it('replies that there is nothing to undo and records nothing', async () => {
+    const llm = new FakeLLM((req) => {
+      const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')!.content as string;
+      if (lastUser === 'edit') return edit('Edited.', [setHero('x')]);
+      return undo(recentIds(req.system).at(-1)!);
+    });
+    const app = await startApp(llm);
+    const first = await app.chat('edit');
+    await app.post(`/api/changesets/${first.body.changeset.id}/undo`);
+    const before = await app.history();
+    const out = await app.chat('undo the first one again');
+    // The scripted model undoes the oldest listed id (the original), which is already undone.
+    expect(out.body.changeset).toBeUndefined();
+    expect(out.body.reply).toMatch(/already been undone/);
+    expect(await app.history()).toHaveLength(before.length);
+    expect(llm.calls.at(-1)!.system).toMatch(/\(already undone\)/);
   });
 });
 
@@ -343,6 +430,8 @@ describe('fact guard in the pipeline (mock fixtures)', () => {
     expect((await app.get('/api/config')).body).toEqual({ provider: 'mock', demoMode: true, model: 'demo-fixtures' });
     const { body } = await app.chat('paint it blue');
     expect(body.reply).toMatch(/^Demo mode — try: "we are closed Mondays now"/);
+    expect(body.suggestions).toContain('we are closed Mondays now');
+    expect(body.suggestions).not.toContain('yes');
     expect(body.reply).not.toContain('__401__');
     expect(body.changeset).toBeUndefined();
   });

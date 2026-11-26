@@ -14,6 +14,8 @@ Each file is one `Fixture` (see `../mock.ts`):
 - `response`: provider-shaped response. `afterTool` is used when the last message is a tool result
   (retry feedback after malformed ops, or an undo conflict).
 - `{{latestChangesetId}}` is replaced at replay time by the newest changeset id in the system prompt.
+- `{{allSectionIds}}` as the `sectionId` of an op is expanded at replay time to one op per section
+  currently on the page (used by "delete everything" and its "yes").
 - `error`: simulate a 401 / 429 / timeout instead of a response.
 - `hidden`: test-only (names starting `9x-test-`); not shown in the "Demo mode - try:" list.
 

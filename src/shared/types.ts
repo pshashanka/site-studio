@@ -93,4 +93,6 @@ export interface Changeset {
   after: SnapshotMap;
   baseVersion: number;
   createdAt: string;
+  /** For `undo` changesets: the id of the changeset this one reverses. */
+  undoes?: string;
 }

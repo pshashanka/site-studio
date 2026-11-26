@@ -28,6 +28,8 @@ export interface LLMRequest {
 export interface LLMResponse {
   text?: string;
   toolCalls: ToolCall[];
+  /** Example prompts to offer as chips; only the demo-mode fallback sets this. */
+  suggestions?: string[];
   usage?: { inputTokens: number; outputTokens: number };
 }
 

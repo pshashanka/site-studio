@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { SectionModule } from './common';
+import { LIMITS, titleText, type SectionModule } from './common';
 
 const schema = z.strictObject({
-  headline: z.string(),
-  subheadline: z.string(),
+  headline: titleText,
+  subheadline: z.string().max(LIMITS.line),
 });
 
 export const heroSection = {

@@ -1,22 +1,22 @@
 import { z } from 'zod';
-import { itemId, protectedText, type SectionModule } from './common';
+import { itemId, LIMITS, protectedText, titleText, type SectionModule } from './common';
 
 const menuItem = z.strictObject({
   id: itemId,
-  name: z.string(),
-  description: z.string(),
+  name: z.string().max(LIMITS.name),
+  description: z.string().max(LIMITS.line),
   price: protectedText,
 });
 
 const category = z.strictObject({
   id: itemId,
-  name: z.string(),
-  items: z.array(menuItem),
+  name: z.string().max(LIMITS.name),
+  items: z.array(menuItem).max(LIMITS.listItems),
 });
 
 const schema = z.strictObject({
-  heading: z.string(),
-  categories: z.array(category),
+  heading: titleText,
+  categories: z.array(category).max(LIMITS.listItems),
 });
 
 export const menuSection = {

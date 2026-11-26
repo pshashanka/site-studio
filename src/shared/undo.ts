@@ -4,13 +4,22 @@ import { applyOps, type ApplyResult } from './reducer';
 import { snapshotSection } from './snapshot';
 import type { Changeset, Op, Page, SectionSnapshot } from './types';
 
+/** The page already matches what the changeset started from, so there is nothing to reverse. */
+export interface NothingToUndo {
+  ok: false;
+  nothingToUndo: true;
+  message: string;
+}
+
 export type UndoPlan =
   | { ok: true; ops: Op[]; summary: string }
-  | { ok: false; conflicts: string[] };
+  | { ok: false; conflicts: string[] }
+  | NothingToUndo;
 
 export type UndoResult =
   | ({ ok: true; ops: Op[]; summary: string } & ApplyResult)
-  | { ok: false; conflicts: string[] };
+  | { ok: false; conflicts: string[] }
+  | NothingToUndo;
 
 /**
  * Sections whose current state no longer matches what the changeset left
@@ -31,24 +40,26 @@ export function findUndoConflicts(page: Page, changeset: Changeset): string[] {
 
 /**
  * Computes the ops that restore `changeset.before`, or the conflicting section
- * ids. All-or-nothing: with conflicts and no `force`, nothing is planned.
+ * ids. All-or-nothing: with conflicts and no `force`, nothing is planned. When the page
+ * already matches `before` (the change was undone), there is nothing to do and the plan says so.
  *
  * Ops come out in the order the plan requires: props, removals, re-adds in
  * ascending original index, moves back. Anchors for re-adds and moves are
  * resolved against a simulated order so that each lands where it was.
  */
 export function planUndo(page: Page, changeset: Changeset, opts: { force?: boolean } = {}): UndoPlan {
-  if (!opts.force) {
-    const conflicts = findUndoConflicts(page, changeset);
-    if (conflicts.length > 0) return { ok: false, conflicts };
-  }
-
   const moved = movedSectionIds(changeset);
   const wanted = Object.entries(changeset.before).map(([id, snap]) => ({
     id,
     want: snap,
     have: snapshotSection(page, id),
   }));
+  // Every touched section is already as it was before (moves compared only for sections the change moved).
+  const alreadyUndone = wanted.every(({ id, want, have }) =>
+    want.exists
+      ? have.exists && deepEqual(want.props, have.props) && (!moved.has(id) || have.afterSectionId === want.afterSectionId)
+      : !have.exists,
+  );
   const byOriginalIndex = (a: { want: SectionSnapshot }, b: { want: SectionSnapshot }) =>
     (a.want.index ?? 0) - (b.want.index ?? 0);
 
@@ -87,7 +98,18 @@ export function planUndo(page: Page, changeset: Changeset, opts: { force?: boole
     order.splice(afterSectionId === null ? 0 : order.indexOf(afterSectionId) + 1, 0, id);
   }
 
-  return { ok: true, ops, summary: `Undo: ${changeset.summary}` };
+  if (ops.length === 0 || alreadyUndone) return { ok: false, nothingToUndo: true, message: 'Nothing to undo: the page already matches how it was before that change.' };
+  if (!opts.force) {
+    const conflicts = findUndoConflicts(page, changeset);
+    if (conflicts.length > 0) return { ok: false, conflicts };
+  }
+  return { ok: true, ops, summary: undoSummary(changeset) };
+}
+
+/** "Undo: X", but undoing an undo reads "Restored: X" rather than "Undo: Undo: X". */
+function undoSummary(changeset: Changeset): string {
+  const inner = changeset.summary.replace(/^(?:Undo|Restored): /, '');
+  return changeset.source === 'undo' ? `Restored: ${inner}` : `Undo: ${inner}`;
 }
 
 /** Plans and applies the undo. The caller records the result as a new `undo` changeset. */

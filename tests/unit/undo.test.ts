@@ -5,7 +5,7 @@ import { commit, ids, section, seed } from './helpers';
 /** Runs an undo, records it as an `undo` changeset, and returns the new page. */
 function undo(page: Page, changeset: Changeset, force = false) {
   const r = applyUndo(page, changeset, { idGen: sequentialIdGen('undo'), force });
-  if (!r.ok) return { ok: false as const, conflicts: r.conflicts };
+  if (!r.ok) return 'nothingToUndo' in r ? { ok: false as const, nothingToUndo: true as const } : { ok: false as const, conflicts: r.conflicts };
   const record = createChangeset({
     id: `undo_of_${changeset.id}`,
     pageId: page.id,
@@ -24,6 +24,38 @@ const content = (page: Page) => page.sections.map(({ id, type, props }) => ({ id
 
 const edit = (sectionId: string, props: Record<string, unknown>) =>
   [{ op: 'update_section' as const, sectionId, props }];
+
+describe('undo: nothing to undo', () => {
+  it('a change that was already undone plans nothing, with or without force, instead of a conflict or empty changeset', () => {
+    const a = commit(seed(), edit('sec_hero', { headline: 'New' }));
+    const first = undo(a.page, a.changeset);
+    if (!first.ok) throw new Error('first undo should work');
+    for (const force of [false, true]) {
+      expect(planUndo(first.page, a.changeset, { force })).toMatchObject({ ok: false, nothingToUndo: true, message: expect.stringMatching(/^Nothing to undo/) });
+    }
+    expect(undo(first.page, a.changeset)).toEqual({ ok: false, nothingToUndo: true });
+  });
+
+  it('also holds for an undone add, delete and move', () => {
+    const add = commit(seed(), [{ op: 'add_section', type: 'about', props: { heading: 'H', body: 'B' }, afterSectionId: null }]);
+    const del = commit(seed(), [{ op: 'remove_section', sectionId: 'sec_gallery' }]);
+    const move = commit(seed(), [{ op: 'move_section', sectionId: 'sec_contact', afterSectionId: null }]);
+    for (const c of [add, del, move]) {
+      const done = undo(c.page, c.changeset);
+      if (!done.ok) throw new Error('undo should work');
+      expect(planUndo(done.page, c.changeset)).toMatchObject({ ok: false, nothingToUndo: true });
+    }
+  });
+
+  it('undoing an undo reads "Restored: x", not "Undo: Undo: x"', () => {
+    const a = commit(seed(), edit('sec_hero', { headline: 'New' }));
+    const first = undo(a.page, a.changeset);
+    if (!first.ok) throw new Error('first undo should work');
+    expect(first.changeset.summary).toBe('Undo: change 1'.replace('1', String(/\d+$/.exec(a.changeset.summary)![0])));
+    const second = planUndo(first.page, first.changeset);
+    expect(second.ok && second.summary).toBe(first.changeset.summary.replace('Undo: ', 'Restored: '));
+  });
+});
 
 describe('undo: props', () => {
   it('undoes the latest change', () => {

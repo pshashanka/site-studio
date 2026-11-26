@@ -1,11 +1,11 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { canApply, describeChangeset, opsSchema, randomIdGen, ValidationError, type Op } from '../shared';
+import { canApply, describeChangeset, opsSchema, randomIdGen, sectionLabel, ValidationError, type Op } from '../shared';
 import { runChat } from './ai/pipeline';
 import { Store } from './db';
 import type { LLMProvider } from './llm/types';
-import { commitOps, sectionLabels, undoChangeset } from './service';
+import { commitOps, sectionLabels, undoChangeset, undoneByMap } from './service';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -16,6 +16,8 @@ export interface AppDeps {
   onUsage?: (u: { inputTokens: number; outputTokens: number }) => void;
 }
 
+export const MAX_CHAT_CHARS = 2000;
+
 const changesetBody = z.object({
   changesetId: z.string().min(1).max(100),
   baseVersion: z.number().int(),
@@ -25,7 +27,7 @@ const changesetBody = z.object({
   ops: opsSchema,
 });
 const undoBody = z.object({ force: z.boolean().optional() }).default({});
-const chatBody = z.object({ message: z.string().trim().min(1).max(4000), baseVersion: z.number().int().optional() });
+const chatBody = z.object({ message: z.string().trim().min(1).max(MAX_CHAT_CHARS), baseVersion: z.number().int().optional() });
 
 /** The JSON API only. index.ts adds static hosting. */
 export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage }: AppDeps) {
@@ -91,17 +93,22 @@ export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage 
     const out = undoChangeset(store, req.params.id!, { force: body.data.force, idGen, changesetId: csId, now });
     if (out.ok) return void res.json({ page: out.page, changeset: out.changeset, diff: out.diff });
     if (out.status === 404) return void res.status(404).json({ error: 'not_found' });
+    if (out.status === 422) return void res.status(422).json({ error: 'nothing_to_undo', message: out.message });
     res.status(409).json({ page: out.page, conflicts: out.conflicts, conflictLabels: out.conflictLabels });
   });
 
   app.get('/api/history', (_req, res) => {
-    const changesets = store.listChangesets().map((c) => ({
+    const all = store.listChangesets();
+    const undoneBy = undoneByMap(all);
+    const changesets = all.map((c) => ({
       id: c.id,
       source: c.source,
       summary: c.summary,
       createdAt: c.createdAt,
       baseVersion: c.baseVersion,
       diff: describeChangeset(c),
+      /** The undo changeset that currently reverses this one, if any. */
+      undoneBy: undoneBy.get(c.id),
     }));
     res.json({ changesets });
   });
@@ -144,6 +151,7 @@ function publicMessage(m: ReturnType<Store['listMessages']>[number]) {
     createdAt: m.createdAt,
     changesetId: m.changesetId,
     blanked: m.blanked,
+    suggestions: m.suggestions,
     error: m.error,
   };
 }
@@ -152,14 +160,14 @@ function issues(error: z.ZodError): string[] {
   return error.issues.slice(0, 8).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
 }
 
+/** "Edited Hours", "Added Announcement, removed Gallery": a hand edit's summary, from its ops. */
 function defaultSummary(page: ReturnType<Store['getPage']>, ops: Op[]): string {
-  const names = [
-    ...new Set(
-      ops.map((o) => {
-        if (o.op === 'add_section') return o.type;
-        return page.sections.find((s) => s.id === o.sectionId)?.type ?? 'section';
-      }),
-    ),
-  ];
-  return `Edited ${names.join(', ')}`;
+  const verbs = { update_section: 'Edited', add_section: 'Added', remove_section: 'Removed', move_section: 'Moved' } as const;
+  const parts = new Map<string, Set<string>>();
+  for (const o of ops) {
+    const type = o.op === 'add_section' ? o.type : (page.sections.find((s) => s.id === o.sectionId)?.type ?? 'section');
+    const labels = parts.get(verbs[o.op]) ?? new Set<string>();
+    parts.set(verbs[o.op], labels.add(sectionLabel(type)));
+  }
+  return [...parts].map(([verb, labels], i) => `${i === 0 ? verb : verb.toLowerCase()} ${[...labels].join(', ')}`).join(', ');
 }

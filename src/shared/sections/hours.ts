@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { timeOfDay, type SectionModule } from './common';
+import { LIMITS, timeOfDay, titleText, type SectionModule } from './common';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type Day = (typeof DAYS)[number];
@@ -12,7 +12,7 @@ const dayHours = z.strictObject({
 });
 
 const schema = z.strictObject({
-  heading: z.string(),
+  heading: titleText,
   days: z.strictObject({
     mon: dayHours,
     tue: dayHours,
@@ -22,7 +22,7 @@ const schema = z.strictObject({
     sat: dayHours,
     sun: dayHours,
   }),
-  note: z.string(),
+  note: z.string().max(LIMITS.line),
 });
 
 const unknownDay = () => ({ closed: false, open: null, close: null });

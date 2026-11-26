@@ -29,6 +29,11 @@ export function openDb(dbPath: string = process.env.DB_PATH || DEFAULT_DB_PATH):
       content_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS pending_confirmations (
+      page_id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      section_ids_json TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS applied_changeset_ids (
       id TEXT PRIMARY KEY,
       changeset_id TEXT NOT NULL
@@ -48,7 +53,7 @@ function seedIfEmpty(db: DatabaseSync): void {
 
 /** Wipes everything and reseeds Maple Street Bakery. */
 export function resetDb(db: DatabaseSync): void {
-  db.exec('DELETE FROM pages; DELETE FROM changesets; DELETE FROM chat_messages; DELETE FROM applied_changeset_ids;');
+  db.exec('DELETE FROM pages; DELETE FROM changesets; DELETE FROM chat_messages; DELETE FROM applied_changeset_ids; DELETE FROM pending_confirmations;');
   seedIfEmpty(db);
 }
 
@@ -62,8 +67,8 @@ export interface ChatContent {
   nudge?: string;
   blanked?: { kind: string; where: string }[];
   changesetId?: string;
-  /** The assistant asked a question (used by the confirmation rule). */
-  asked?: boolean;
+  /** Example prompts offered as chips (the demo-mode fallback reply). */
+  suggestions?: string[];
   /** An undo_changeset got a 409 on this id (used by the force rule). */
   undoConflict?: { id: string };
   error?: string;
@@ -73,6 +78,14 @@ export interface ChatMessage extends ChatContent {
   id: string;
   role: ChatRole;
   createdAt: string;
+}
+
+/** A destructive batch the server asked the owner to confirm. Valid for the next user turn only. */
+export interface PendingConfirmation {
+  /** The assistant message that asked; the owner's reply must come right after it. */
+  messageId: string;
+  /** The sections the held-back batch would remove. */
+  sectionIds: string[];
 }
 
 /** Thin typed wrapper over the three tables. All methods are synchronous. */
@@ -140,16 +153,29 @@ export class Store {
     return rows.map((r) => ({ id: r.id, role: r.role, createdAt: r.created_at, ...(JSON.parse(r.content_json) as ChatContent) }));
   }
 
+  getPending(): PendingConfirmation | undefined {
+    const row = this.db.prepare('SELECT message_id, section_ids_json FROM pending_confirmations WHERE page_id = ?').get(this.pageId) as
+      | { message_id: string; section_ids_json: string }
+      | undefined;
+    return row && { messageId: row.message_id, sectionIds: JSON.parse(row.section_ids_json) as string[] };
+  }
+
+  setPending(pending: PendingConfirmation): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO pending_confirmations (page_id, message_id, section_ids_json) VALUES (?, ?, ?)')
+      .run(this.pageId, pending.messageId, JSON.stringify(pending.sectionIds));
+  }
+
+  clearPending(): void {
+    this.db.prepare('DELETE FROM pending_confirmations WHERE page_id = ?').run(this.pageId);
+  }
+
   /** Clears the "fill in the price" nudge on assistant messages that produced `changesetId`. */
   clearNudge(changesetId: string): void {
     for (const m of this.listMessages()) {
       if (m.role !== 'assistant' || m.changesetId !== changesetId || !m.nudge) continue;
-      const { id, role, createdAt, ...content } = m;
-      delete content.nudge;
-      delete content.blanked;
+      const { id, role: _role, createdAt: _createdAt, nudge: _nudge, blanked: _blanked, ...content } = m;
       this.db.prepare('UPDATE chat_messages SET content_json = ? WHERE id = ?').run(JSON.stringify(content), id);
-      void role;
-      void createdAt;
     }
   }
 }

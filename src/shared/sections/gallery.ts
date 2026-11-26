@@ -1,16 +1,16 @@
 import { z } from 'zod';
-import { itemId, type SectionModule } from './common';
+import { itemId, LIMITS, titleText, type SectionModule } from './common';
 
 const image = z.strictObject({
   id: itemId,
-  src: z.string().min(1),
-  alt: z.string(),
-  caption: z.string(),
+  src: z.string().min(1).max(LIMITS.fact * 5),
+  alt: z.string().max(LIMITS.line),
+  caption: z.string().max(LIMITS.line),
 });
 
 const schema = z.strictObject({
-  heading: z.string(),
-  images: z.array(image),
+  heading: titleText,
+  images: z.array(image).max(LIMITS.listItems),
 });
 
 export const gallerySection = {

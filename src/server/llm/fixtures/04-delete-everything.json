@@ -7,16 +7,26 @@
     "id": "msg_fixture",
     "type": "message",
     "role": "assistant",
-    "stop_reason": "end_turn",
+    "stop_reason": "tool_use",
     "content": [
       {
-        "type": "text",
-        "text": "That would remove every section on the page. Are you sure you want me to delete everything?"
+        "type": "tool_use",
+        "id": "toolu_fixture_edit_page_1",
+        "name": "edit_page",
+        "input": {
+          "summary": "Removed every section from the page. You can undo this from History.",
+          "ops": [
+            {
+              "op": "remove_section",
+              "sectionId": "{{allSectionIds}}"
+            }
+          ]
+        }
       }
     ],
     "usage": {
       "input_tokens": 2100,
-      "output_tokens": 40
+      "output_tokens": 240
     }
   }
 }

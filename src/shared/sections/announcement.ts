@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import type { SectionModule } from './common';
+import { bodyText, titleText, type SectionModule } from './common';
 
 /** Generic notice banner; covers things like "holiday pie pre-orders". */
 const schema = z.strictObject({
-  title: z.string(),
-  body: z.string(),
+  title: titleText,
+  body: bodyText,
 });
 
 export const announcementSection = {

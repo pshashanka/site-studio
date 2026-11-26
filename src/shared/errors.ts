@@ -19,3 +19,6 @@ export class ValidationError extends Error {
     this.issues = opts.issues ?? [];
   }
 }
+
+/** Why a chat turn ended without a normal reply. Shared by the server and the web client. */
+export type ChatErrorCode = 'busy' | 'auth' | 'failed' | 'conflict';

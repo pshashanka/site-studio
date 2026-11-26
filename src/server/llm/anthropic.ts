@@ -57,7 +57,7 @@ export function createAnthropicProvider(apiKey: string, model = DEFAULT_ANTHROPI
         const res = await client.messages.create(
           {
             model,
-            max_tokens: 4096,
+            max_tokens: 8192,
             system,
             messages: toAnthropicMessages(messages),
             tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Tool.InputSchema })),

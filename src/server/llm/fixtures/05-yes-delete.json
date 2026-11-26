@@ -4,7 +4,7 @@
   "match": [
     "yes"
   ],
-  "afterAssistant": "delete everything",
+  "afterAssistant": "would remove \\d+ of \\d+ sections",
   "response": {
     "id": "msg_fixture",
     "type": "message",
@@ -20,27 +20,7 @@
           "ops": [
             {
               "op": "remove_section",
-              "sectionId": "sec_hero"
-            },
-            {
-              "op": "remove_section",
-              "sectionId": "sec_about"
-            },
-            {
-              "op": "remove_section",
-              "sectionId": "sec_menu"
-            },
-            {
-              "op": "remove_section",
-              "sectionId": "sec_gallery"
-            },
-            {
-              "op": "remove_section",
-              "sectionId": "sec_hours"
-            },
-            {
-              "op": "remove_section",
-              "sectionId": "sec_contact"
+              "sectionId": "{{allSectionIds}}"
             }
           ]
         }

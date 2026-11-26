@@ -3,6 +3,7 @@ import {
   applyOps,
   canApply,
   captureBase,
+  type ChatErrorCode,
   opsSchema,
   randomIdGen,
   ValidationError,
@@ -11,16 +12,14 @@ import {
   type Op,
   type Page,
 } from '../../shared';
-import type { ChatMessage, Store } from '../db';
+import type { ChatMessage, PendingConfirmation, Store } from '../db';
 import { LLMError, toLLMError, type LLMMessage, type LLMProvider, type LLMResponse, type ToolCall } from '../llm/types';
-import { commitOps, sectionLabels, undoChangeset } from '../service';
+import { commitOps, sectionLabels, undoChangeset, undoneByMap } from '../service';
 import { describeBlanked, guardOps, type Blanked } from './factGuard';
 import { buildSystemPrompt, historyMessages, RECENT_CHANGESETS, TOOLS } from './prompt';
 
 export const MODEL_TIMEOUT_MS = 30_000;
 const MAX_MODEL_CALLS = 4;
-
-export type ChatErrorCode = 'busy' | 'auth' | 'failed' | 'conflict' | 'unavailable';
 
 export interface ChatDeps {
   store: Store;
@@ -39,6 +38,8 @@ export interface ChatResult {
   diff?: string[];
   blanked?: { kind: string; where: string }[];
   error?: ChatErrorCode;
+  /** Example prompts to offer as chips (the demo-mode fallback). */
+  suggestions?: string[];
   /** The stored user + assistant messages of this turn. */
   messages: ChatMessage[];
 }
@@ -56,7 +57,9 @@ interface StoredAssistant {
   nudge?: string;
   blanked?: Blanked[];
   changesetId?: string;
-  asked?: boolean;
+  suggestions?: string[];
+  /** Section ids of a batch the server held back for confirmation; stored as the page's pending confirmation. */
+  confirm?: string[];
   undoConflict?: { id: string };
   error?: ChatErrorCode;
 }
@@ -71,27 +74,32 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
   const transcript = store.listMessages();
   const last = transcript[transcript.length - 1];
   const prevAssistant = last?.role === 'assistant' ? last : undefined;
+  // A confirmation is good for the next turn only; finish() clears it unless this turn asks again.
+  const pending = store.getPending();
 
   // Pin the base when the prompt is built: edits she makes during the model call are then detected.
   const snapshot = store.getPage();
   const base = captureBase(snapshot);
   const recent = store.listChangesets(RECENT_CHANGESETS);
-  const system = buildSystemPrompt(snapshot, recent);
+  const system = buildSystemPrompt(snapshot, recent, new Set(undoneByMap(store.listChangesets()).keys()));
   const messages: LLMMessage[] = [...historyMessages(transcript), { role: 'user', content: message }];
 
   const userMsg = store.addMessage(newId(), 'user', { text: message }, now().toISOString());
   const finish = (stored: StoredAssistant, extra: Omit<ChatResult, 'reply' | 'messages' | 'page'> = {}): ChatResult => {
-    const { text, nudge, blanked, ...rest } = stored;
+    const { text, nudge, blanked, confirm, ...rest } = stored;
     const assistantMsg = store.addMessage(
       newId(),
       'assistant',
       { text, ...(nudge ? { nudge } : {}), ...(blanked?.length ? { blanked: blanked.map(({ kind, where }) => ({ kind, where })) } : {}), ...rest },
       now().toISOString(),
     );
+    if (confirm) store.setPending({ messageId: assistantMsg.id, sectionIds: confirm });
+    else store.clearPending();
     return {
       reply: [text, nudge].filter(Boolean).join(' '),
       page: store.getPage(),
       blanked: blanked?.length ? blanked.map(({ kind, where }) => ({ kind, where })) : undefined,
+      suggestions: rest.suggestions,
       ...extra,
       messages: [userMsg, assistantMsg],
     };
@@ -115,11 +123,11 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
 
     if (res.toolCalls.length === 0) {
       const text = res.text?.trim() || "Sorry, I didn't catch that. What would you like to change?";
-      if (conflict) return finish({ text, asked: true, undoConflict: { id: conflict.id } });
-      return finish({ text, asked: /\?\s*$/.test(text) });
+      if (conflict) return finish({ text, undoConflict: { id: conflict.id } });
+      return finish({ text, suggestions: res.suggestions?.length ? res.suggestions : undefined });
     }
 
-    const step = handleToolCalls(res, { ...deps, now, idGen, csId, snapshot, base, recent, message, prevAssistant });
+    const step = handleToolCalls(res, { ...deps, now, idGen, csId, snapshot, base, recent, message, prevAssistant, pending });
     if (step.kind === 'done') {
       const { stored, ...extra } = step.result;
       return finish(stored, extra);
@@ -138,7 +146,7 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
     messages.push({ role: 'assistant', content: res.text, toolCalls: res.toolCalls }, ...results);
   }
 
-  if (conflict) return finish({ text: conflict.text, asked: true, undoConflict: { id: conflict.id } });
+  if (conflict) return finish({ text: conflict.text, undoConflict: { id: conflict.id } });
   return fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
 }
 
@@ -169,6 +177,7 @@ interface Ctx extends ChatDeps {
   recent: Changeset[];
   message: string;
   prevAssistant: ChatMessage | undefined;
+  pending: PendingConfirmation | undefined;
 }
 
 function handleToolCalls(res: LLMResponse, ctx: Ctx): Step {
@@ -180,7 +189,7 @@ function handleToolCalls(res: LLMResponse, ctx: Ctx): Step {
 }
 
 function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step {
-  const { store, snapshot, base, message, prevAssistant } = ctx;
+  const { store, snapshot, base, message, prevAssistant, pending } = ctx;
 
   // 1. Parse + Zod + id rules (dry run against the page the model saw).
   const ops: Op[] = [];
@@ -211,11 +220,16 @@ function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step
     return { kind: 'done', result: { error: 'conflict', stored: { text, error: 'conflict' } } };
   }
 
-  // 3. Server-enforced safety rule: no mass delete without a prior confirmation question.
-  const removed = new Set(ops.flatMap((o) => (o.op === 'remove_section' ? [o.sectionId] : [])));
-  if (removed.size * 2 > current.sections.length && !prevAssistant?.asked) {
-    const text = `That would remove ${removed.size} of ${current.sections.length} sections. Are you sure you want me to go ahead?`;
-    return { kind: 'done', result: { stored: { text, asked: true } } };
+  // 3. Server-enforced safety rule: a batch removing more than half the sections is applied only
+  // if the server itself asked about it on the previous turn, for at least these sections.
+  // Nothing the model says (or whether its reply ends in "?") can stand in for that.
+  const removed = [...new Set(ops.flatMap((o) => (o.op === 'remove_section' ? [o.sectionId] : [])))];
+  if (removed.length * 2 > current.sections.length) {
+    const confirmed = pending && pending.messageId === prevAssistant?.id && removed.every((id) => pending.sectionIds.includes(id));
+    if (!confirmed) {
+      const text = `That would remove ${removed.length} of ${current.sections.length} sections. Are you sure you want me to go ahead?`;
+      return { kind: 'done', result: { stored: { text, confirm: removed } } };
+    }
   }
 
   // 4. Fact guard, then re-validate by applying.
@@ -270,6 +284,7 @@ function handleUndo(call: ToolCall, text: string | undefined, ctx: Ctx): Step {
     };
   }
   if (out.status === 404) return { kind: 'retry', errors: [`Changeset ${id} no longer exists`] };
+  if (out.status === 422) return { kind: 'done', result: { stored: { text: 'That change has already been undone, so there is nothing to undo.' } } };
   const names = joinNames([...new Set(out.conflictLabels)]);
   return {
     kind: 'tool_result',

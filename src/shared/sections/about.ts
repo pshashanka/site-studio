@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { SectionModule } from './common';
+import { bodyText, titleText, type SectionModule } from './common';
 
 const schema = z.strictObject({
-  heading: z.string(),
-  body: z.string(),
+  heading: titleText,
+  body: bodyText,
 });
 
 export const aboutSection = {

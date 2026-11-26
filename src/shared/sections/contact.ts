@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { protectedText, type SectionModule } from './common';
+import { protectedText, titleText, type SectionModule } from './common';
 
 const schema = z.strictObject({
-  heading: z.string(),
+  heading: titleText,
   address: protectedText,
   phone: protectedText,
   email: protectedText,

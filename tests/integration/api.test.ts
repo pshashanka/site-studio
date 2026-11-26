@@ -120,6 +120,49 @@ describe('undo route and history', () => {
     expect((await a.post('/api/changesets/nope/undo')).status).toBe(404);
   });
 
+  it('undoing something already undone is 422 "nothing to undo" and records nothing', async () => {
+    const a = await app();
+    const edited = await a.handEdit(setHours('X'));
+    const url = `/api/changesets/${edited.body.changeset.id}/undo`;
+    expect((await a.post(url)).status).toBe(200);
+    const again = await a.post(url);
+    expect(again.status).toBe(422);
+    expect(again.body).toMatchObject({ error: 'nothing_to_undo', message: expect.stringMatching(/^Nothing to undo/) });
+    expect(await a.history()).toHaveLength(2);
+    expect((await a.post(url, { force: true })).status).toBe(422);
+    expect(await a.history()).toHaveLength(2);
+  });
+
+  it('history exposes undoneBy; undoing the undo makes the original undoable again', async () => {
+    const a = await app();
+    const edited = await a.handEdit(setHours('X'));
+    const undone = await a.post(`/api/changesets/${edited.body.changeset.id}/undo`);
+    type Entry = { id: string; undoneBy?: string };
+    let history = (await a.history()) as unknown as Entry[];
+    expect(history.find((h) => h.id === edited.body.changeset.id)?.undoneBy).toBe(undone.body.changeset.id);
+    expect(history.find((h) => h.id === undone.body.changeset.id)?.undoneBy).toBeUndefined();
+    expect(undone.body.changeset.summary).toMatch(/^Undo: /);
+    const redone = await a.post(`/api/changesets/${undone.body.changeset.id}/undo`);
+    expect(redone.body.changeset.summary).toMatch(/^Restored: (?!Undo)/);
+    history = (await a.history()) as unknown as Entry[];
+    expect(history.find((h) => h.id === edited.body.changeset.id)?.undoneBy).toBeUndefined();
+    expect(history.find((h) => h.id === undone.body.changeset.id)?.undoneBy).toBe(redone.body.changeset.id);
+  });
+
+  it('hand edits get a specific summary from their ops', async () => {
+    const a = await app();
+    const edited = await a.handEdit(setHours('Y'));
+    expect(edited.body.changeset.summary).toBe('Edited Hours');
+  });
+
+  it('rejects over-long content and over-long chat messages', async () => {
+    const a = await app();
+    const long = await a.handEdit([{ op: 'update_section', sectionId: 'sec_about', props: { body: 'x'.repeat(2001) } }]);
+    expect(long.status).toBe(400);
+    expect((await a.chat('x'.repeat(2001))).status).toBe(400);
+    expect((await a.chat('x'.repeat(2000))).status).toBe(200);
+  });
+
   it('undoing an undo works', async () => {
     const a = await app();
     const edited = await a.handEdit(setHours('X'));

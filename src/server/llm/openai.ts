@@ -27,6 +27,7 @@ export function createOpenAIProvider(apiKey: string, model = DEFAULT_OPENAI_MODE
         const res = await client.chat.completions.create(
           {
             model,
+            max_completion_tokens: 8192,
             messages: chat,
             tools: tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
           },

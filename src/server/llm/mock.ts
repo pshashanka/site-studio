@@ -32,6 +32,27 @@ export function loadFixtures(dir = path.join(here, 'fixtures')): Fixture[] {
     .map((f) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as Fixture);
 }
 
+/** An op whose sectionId is this placeholder is repeated once per section currently on the page. */
+const ALL_SECTION_IDS = '{{allSectionIds}}';
+
+/** Section ids on the page the model was shown (the last <page_json> block of the system prompt). */
+function sectionIds(system: string): string[] {
+  const json = system.slice(system.lastIndexOf('<page_json>') + '<page_json>'.length, system.lastIndexOf('</page_json>'));
+  return (JSON.parse(json) as { sections: { id: string }[] }).sections.map((s) => s.id);
+}
+
+function expandAllSections<T>(node: T, ids: string[]): T {
+  if (Array.isArray(node)) {
+    return node.flatMap((v) =>
+      v && typeof v === 'object' && (v as { sectionId?: unknown }).sectionId === ALL_SECTION_IDS
+        ? ids.map((id) => ({ ...v, sectionId: id }))
+        : [expandAllSections(v, ids)],
+    ) as T;
+  }
+  if (node && typeof node === 'object') return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, expandAllSections(v, ids)])) as T;
+  return node;
+}
+
 /** Replays fixtures through the same pipeline the real providers use. */
 export function createMockProvider(fixtures: Fixture[] = loadFixtures()): LLMProvider {
   return {
@@ -52,7 +73,7 @@ export function createMockProvider(fixtures: Fixture[] = loadFixtures()): LLMPro
       );
       if (!fixture) {
         const tries = fixtures.filter((f) => !f.hidden).map((f) => `"${f.prompt}"`);
-        return { text: `Demo mode — try: ${tries.join(', ')}`, toolCalls: [] };
+        return { text: `Demo mode — try: ${tries.join(', ')}`, toolCalls: [], suggestions: fixtures.filter((f) => !f.hidden).map((f) => f.prompt) };
       }
       if (fixture.error) throw new LLMError(fixture.error.kind, fixture.error.message, fixture.error.status);
 
@@ -61,7 +82,13 @@ export function createMockProvider(fixtures: Fixture[] = loadFixtures()): LLMPro
       if (!raw) return { text: 'Demo mode fixture has no response.', toolCalls: [] };
       // Placeholders let a fixture refer to ids that only exist at runtime.
       const latest = /^- (\S+) \[/m.exec(system.split('RECENT_CHANGESETS')[1] ?? '')?.[1] ?? 'none';
-      const resolved = JSON.parse(JSON.stringify(raw).replaceAll('{{latestChangesetId}}', latest)) as ProviderResponse;
+      const json = JSON.stringify(raw).replaceAll('{{latestChangesetId}}', latest);
+      const resolved = JSON.parse(json) as ProviderResponse;
+      if (json.includes(ALL_SECTION_IDS)) {
+        const ids = sectionIds(system);
+        if (ids.length === 0) return { text: 'There is nothing left on the page to delete.', toolCalls: [] };
+        return fromAnthropicResponse(expandAllSections(resolved, ids));
+      }
       return fromAnthropicResponse(resolved);
     },
   };

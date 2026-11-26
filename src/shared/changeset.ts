@@ -11,7 +11,9 @@ export function createChangeset(args: {
   result: Pick<ApplyResult, 'before' | 'after'>;
   baseVersion: number;
   createdAt: string;
+  undoes?: string;
 }): Changeset {
   const { result, ...rest } = args;
-  return { ...rest, before: result.before, after: result.after };
+  const { undoes, ...fields } = rest;
+  return { ...fields, before: result.before, after: result.after, ...(undoes ? { undoes } : {}) };
 }
