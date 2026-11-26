@@ -1,0 +1,117 @@
+import { deepEqual } from './deepEqual';
+import type { IdGen } from './ids';
+import { applyOps, type ApplyResult } from './reducer';
+import { snapshotSection } from './snapshot';
+import type { Changeset, Op, Page, SectionSnapshot } from './types';
+
+export type UndoPlan =
+  | { ok: true; ops: Op[]; summary: string }
+  | { ok: false; conflicts: string[] };
+
+export type UndoResult =
+  | ({ ok: true; ops: Op[]; summary: string } & ApplyResult)
+  | { ok: false; conflicts: string[] };
+
+/**
+ * Sections whose current state no longer matches what the changeset left
+ * behind. Props and existence are always compared; position only for sections
+ * the changeset moved, so unrelated reordering elsewhere is not a conflict.
+ */
+export function findUndoConflicts(page: Page, changeset: Changeset): string[] {
+  const moved = movedSectionIds(changeset);
+  return Object.keys(changeset.after).filter((id) => {
+    const expected = changeset.after[id]!;
+    const current = snapshotSection(page, id);
+    if (current.exists !== expected.exists) return true;
+    if (!expected.exists) return false;
+    if (!deepEqual(current.props, expected.props)) return true;
+    return moved.has(id) && current.afterSectionId !== expected.afterSectionId;
+  });
+}
+
+/**
+ * Computes the ops that restore `changeset.before`, or the conflicting section
+ * ids. All-or-nothing: with conflicts and no `force`, nothing is planned.
+ *
+ * Ops come out in the order the plan requires: props, removals, re-adds in
+ * ascending original index, moves back. Anchors for re-adds and moves are
+ * resolved against a simulated order so that each lands where it was.
+ */
+export function planUndo(page: Page, changeset: Changeset, opts: { force?: boolean } = {}): UndoPlan {
+  if (!opts.force) {
+    const conflicts = findUndoConflicts(page, changeset);
+    if (conflicts.length > 0) return { ok: false, conflicts };
+  }
+
+  const moved = movedSectionIds(changeset);
+  const wanted = Object.entries(changeset.before).map(([id, snap]) => ({
+    id,
+    want: snap,
+    have: snapshotSection(page, id),
+  }));
+  const byOriginalIndex = (a: { want: SectionSnapshot }, b: { want: SectionSnapshot }) =>
+    (a.want.index ?? 0) - (b.want.index ?? 0);
+
+  const updates = wanted.filter((s) => s.want.exists && s.have.exists && !deepEqual(s.want.props, s.have.props));
+  const removals = wanted.filter((s) => !s.want.exists && s.have.exists);
+  const readds = wanted.filter((s) => s.want.exists && !s.have.exists).sort(byOriginalIndex);
+  const moves = wanted.filter((s) => s.want.exists && s.have.exists && moved.has(s.id)).sort(byOriginalIndex);
+
+  const order = page.sections.map((s) => s.id);
+  const ops: Op[] = [];
+
+  for (const { id, want } of updates) {
+    ops.push({ op: 'update_section', sectionId: id, props: want.props! });
+  }
+  for (const { id } of removals) {
+    ops.push({ op: 'remove_section', sectionId: id });
+    order.splice(order.indexOf(id), 1);
+  }
+  for (const { id, want } of readds) {
+    const afterSectionId = resolveAnchor(order, want);
+    ops.push({
+      op: 'add_section',
+      type: want.type!,
+      props: want.props!,
+      afterSectionId,
+      sectionId: id,
+      // The removal was a change to this section, so its rev must move past what clients saw.
+      rev: (want.rev ?? 0) + 1,
+    });
+    order.splice(afterSectionId === null ? 0 : order.indexOf(afterSectionId) + 1, 0, id);
+  }
+  for (const { id, want } of moves) {
+    order.splice(order.indexOf(id), 1);
+    const afterSectionId = resolveAnchor(order, want);
+    ops.push({ op: 'move_section', sectionId: id, afterSectionId });
+    order.splice(afterSectionId === null ? 0 : order.indexOf(afterSectionId) + 1, 0, id);
+  }
+
+  return { ok: true, ops, summary: `Undo: ${changeset.summary}` };
+}
+
+/** Plans and applies the undo. The caller records the result as a new `undo` changeset. */
+export function applyUndo(page: Page, changeset: Changeset, opts: { idGen: IdGen; force?: boolean }): UndoResult {
+  const plan = planUndo(page, changeset, { force: opts.force });
+  if (!plan.ok) return plan;
+  const applied = applyOps(page, plan.ops, { idGen: opts.idGen, restore: true });
+  return { ...plan, ...applied };
+}
+
+/**
+ * The anchor to place a section after: its original anchor if that section is
+ * on the page now; otherwise (the anchor is truly gone) its original index,
+ * clamped to the page.
+ */
+function resolveAnchor(order: string[], want: SectionSnapshot): string | null {
+  if (want.afterSectionId === null) return null;
+  if (order.includes(want.afterSectionId)) return want.afterSectionId;
+  const index = Math.min(want.index ?? 0, order.length);
+  return index === 0 ? null : order[index - 1]!;
+}
+
+function movedSectionIds(changeset: Changeset): Set<string> {
+  const ids = new Set<string>();
+  for (const op of changeset.ops) if (op.op === 'move_section') ids.add(op.sectionId);
+  return ids;
+}
