@@ -133,6 +133,10 @@ describe('fact guard: structured fields', () => {
     expect(price(guard([withPrice('8')], 'x').ops)).toBe('8'); // 8.00 is on the page
     expect(price(guard([withPrice('3.5')], 'coffee is now 3.50').ops)).toBe('3.5');
     expect(price(guard([withPrice(null)], 'x').ops)).toBeNull();
+    // A non-numeric price is not a number to invent, so it is kept.
+    expect(price(guard([withPrice('Market price')], 'x').ops)).toBe('Market price');
+    expect(price(guard([withPrice('Free')], 'x').ops)).toBe('Free');
+    expect(guard([withPrice('Free')], 'x').blanked).toEqual([]);
   });
 
   it('booleans and null always pass', () => {
@@ -166,7 +170,7 @@ describe('fact guard: prose', () => {
   });
 
   it('currency, clock times, phone shapes and dates are blanked when invented', () => {
-    const out = guard([addAnnouncement('Call 415-555-0100 before 6:30pm or on 12/20 or March 3rd, or $9.99 off, till 5pm.')], 'announce a sale');
+    const out = guard([addAnnouncement('Call 415-555-0100 before 6:30pm or on Dec 20 or March 3rd, or $9.99 off, till 5pm.')], 'announce a sale');
     expect(body(out.ops)).toBe('Call [?] before [?] or on [?] or [?], or [?] off, till [?].');
     expect(out.blanked.map((b) => b.kind)).toEqual(['phone', 'time', 'date', 'date', 'price', 'time']);
   });
@@ -183,9 +187,31 @@ describe('fact guard: prose', () => {
   });
 
   it('dates normalise to month+day across formats', () => {
-    expect(guard([addAnnouncement('Order by 12/20')], 'order by Dec 20').blanked).toEqual([]);
+    expect(guard([addAnnouncement('Order by December 20th')], 'order by Dec 20').blanked).toEqual([]);
     expect(guard([addAnnouncement('Order by 20 December')], 'order by Dec 20').blanked).toEqual([]);
     expect(guard([addAnnouncement('Order by Dec 21')], 'order by Dec 20').blanked).toHaveLength(1);
+  });
+
+  it('fractions like "1/2 cup" and "3/4 loaf" are not dates', () => {
+    const text = 'Use 1/2 cup of sugar per 3/4 loaf; split 12/20 ways.';
+    const out = guard([addAnnouncement(text)], 'add a note');
+    expect(body(out.ops)).toBe(text);
+    expect(out.blanked).toEqual([]);
+  });
+
+  it('an invented email in prose is blanked; one she typed or already on the page passes', () => {
+    const invented = guard([addAnnouncement('Questions? Write to Hello@Maple-Street.com.')], 'add a note');
+    expect(body(invented.ops)).toBe('Questions? Write to [?].');
+    expect(invented.blanked.map((b) => b.kind)).toEqual(['email']);
+    const typed = guard([addAnnouncement('Write to Hello@Maple-Street.com.')], 'say to email hello@maple-street.com');
+    expect(typed.blanked).toEqual([]);
+    const onPage = page.sections.find((s) => s.id === 'sec_contact')!.props.email as string;
+    expect(guard([addAnnouncement(`Write to ${onPage.toUpperCase()}`)], '').blanked).toEqual([]);
+  });
+
+  it('an invented email in the About body becomes [?]', () => {
+    const op: Op = { op: 'update_section', sectionId: 'sec_about', props: { body: 'Reach the baker at baker@example.org any time.' } };
+    expect(guard([op], 'rewrite about').ops[0]).toMatchObject({ props: { body: 'Reach the baker at [?] any time.' } });
   });
 
   it('does not touch ids or image urls', () => {

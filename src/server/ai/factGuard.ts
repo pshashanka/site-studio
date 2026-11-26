@@ -86,9 +86,10 @@ const CURRENCY_RE = /(?:US)?\$\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?|\b(?:\
 const TIME_RE = /(?<![\d:.$/-])(\d{1,2})(?::([0-5]\d))?\s?(a\.m\.|p\.m\.|am|pm)(?![a-z])|(?<![\d:.$/-])(\d{1,2}):([0-5]\d)(?![\d:])/gi;
 const DATE_NAMED_RE = new RegExp(`\\b(${MONTH_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!:)`, 'gi');
 const DATE_DAYFIRST_RE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_RE})\\b`, 'gi');
-const DATE_NUMERIC_RE = /(?<![\d/.-])(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?(?![\d/])/g;
+/** Numeric m/d dates are deliberately not matched: "1/2 cup" and "3/4 loaf" are not facts. */
+const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
 
-const PRIORITY: FactKind[] = ['phone', 'price', 'time', 'date'];
+const PRIORITY: FactKind[] = ['email', 'phone', 'price', 'time', 'date'];
 
 /** Finds protected-looking tokens in free text. Plain numbers ("12-inch", "3 kinds", "1998") are never tokens. */
 export function findProseTokens(text: string): Token[] {
@@ -97,6 +98,7 @@ export function findProseTokens(text: string): Token[] {
     const k = keys.filter((x): x is string => x !== null);
     if (k.length) found.push({ kind, start: m.index!, end: m.index! + m[0].length, text: m[0], keys: k });
   };
+  for (const m of text.matchAll(EMAIL_RE)) add('email', m, [normText(m[0])]);
   for (const m of text.matchAll(PHONE_RE)) add('phone', m, [normPhone(m[0])]);
   for (const m of text.matchAll(CURRENCY_RE)) add('price', m, [normPrice(m[0])]);
   for (const m of text.matchAll(TIME_RE)) {
@@ -110,7 +112,6 @@ export function findProseTokens(text: string): Token[] {
   }
   for (const m of text.matchAll(DATE_NAMED_RE)) add('date', m, [validDate(monthNum(m[1]!), Number(m[2]))]);
   for (const m of text.matchAll(DATE_DAYFIRST_RE)) add('date', m, [validDate(monthNum(m[2]!), Number(m[1]))]);
-  for (const m of text.matchAll(DATE_NUMERIC_RE)) add('date', m, [validDate(Number(m[1]), Number(m[2]))]);
 
   // Resolve overlaps: higher-priority kind wins, then the earlier/longer match.
   found.sort((a, b) => PRIORITY.indexOf(a.kind) - PRIORITY.indexOf(b.kind) || a.start - b.start || b.end - a.end);
@@ -138,7 +139,6 @@ class Facts {
 
   addProse(text: string): void {
     for (const t of findProseTokens(text)) for (const k of t.keys) this[t.kind].add(k);
-    for (const e of text.match(/[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>(),;]+/g) ?? []) this.email.add(normText(e));
   }
 
   addStructured(kind: FactKind, value: string): void {
@@ -254,6 +254,8 @@ function guardProps(props: Props, type: string, facts: Facts, blanked: Blanked[]
     if (typeof node === 'string') {
       const kind = structuredKind(key);
       if (kind) {
+        // A price with no digits ("Market price", "Free") is not a number to invent; leave it alone.
+        if (kind === 'price' && normPrice(node) === null) return node;
         const norm = normalize(kind, node);
         if (norm !== null && facts.allows(kind, [norm], norm)) return node;
         blanked.push({ kind, structured: true, sectionType: type, where: where(label, context, key), original: node });
