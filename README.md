@@ -4,18 +4,25 @@ A chat-driven editor for a small business website. You edit by hand or ask an as
 
 ## Try it in 60 seconds
 
+Requires **Node 22.13 or newer** (uses the built-in `node:sqlite`; Node prints an `ExperimentalWarning: SQLite` line on startup, which is expected).
+
 ```sh
 cp .env.example .env              # optional: add ANTHROPIC_API_KEY or OPENAI_API_KEY (+ LLM_PROVIDER)
-docker compose up --build
+npm ci && npm run build && npm start
 ```
 
 Open http://localhost:3000. On your phone, use your computer's LAN IP instead, e.g. http://192.168.1.20:3000 (same Wi-Fi).
 
-**No API key?** The app runs in **Demo mode**: the assistant replays hand-written responses and no model is called. Try these prompts:
+**Alternative: Docker.** `docker compose up --build` serves the same app on http://localhost:3000. The Node path above is the one verified end to end.
+
+**No API key?** The app runs in **Demo mode**: the assistant replays a few hand-written example requests and no model is called; free text needs an API key. Try these prompts:
 
 - `we are closed Mondays now`
 - `make the about text warmer and shorter`
-- `add a section for holiday pie pre-orders`
+- `add a section for holiday pie pre-orders` (price and date are left as `[?]` for you to fill in)
+- `change the croissant price to $4.75` (works for any menu item name on the page)
+- `we're closing early on Christmas Eve` (leaves the closing time as `[?]` and asks for it)
+- `make it sound more fun`
 - `delete everything` (the server asks for confirmation, then `yes`)
 - `undo that`
 
@@ -23,10 +30,8 @@ Anything else gets a list of these suggestions.
 
 ## Local development
 
-Requires **Node 22.13 or newer** (uses the built-in `node:sqlite`). Node prints an `ExperimentalWarning: SQLite` line on startup; that is expected.
-
 ```sh
-npm i
+npm ci
 npm run dev         # API on :3000, Vite on :5173 (open http://localhost:5173)
 npm test            # unit and integration tests (Vitest)
 npm run e2e         # two Playwright flows at 390x844, mock mode, fresh database
@@ -47,6 +52,7 @@ Set in `.env` (see `.env.example`). Without `.env`, the defaults apply.
 | `OPENAI_API_KEY` | none | Key for OpenAI. |
 | `LLM_MODEL` | `claude-sonnet-5-5` (Anthropic); OpenAI: a placeholder default | Model for the chosen provider. For OpenAI, set `LLM_MODEL` to a model your key has access to; the built-in default is not guaranteed to exist for your account. |
 | `PORT` | `3000` | HTTP port for local runs. With Docker the container always listens on 3000; `PORT` in `.env` changes only the host side of the mapping (`${PORT:-3000}:3000`). |
+| `LLM_TIMEOUT_MS` | `60000` | Abort limit for one model call. A timeout shows as "the assistant is busy". |
 | `DB_PATH` | `./data/site-studio.db` | SQLite file. Docker mounts `./data`. |
 
 A key that is present but invalid is reported as an error in the chat. It never silently falls back to Demo mode.
@@ -78,7 +84,7 @@ Design details: [docs/PLAN.md](docs/PLAN.md).
 - **Lost saves:** a move or delete still retrying when the tab closes can be lost. Sheets are saved with a `keepalive` request when the tab hides. No automated test covers this; check it by hand.
 - **Phone behaviour:** the iOS keyboard handling was not verified on a real iPhone in this build.
 - **No offline editing.**
-- **Real providers:** the Anthropic and OpenAI adapters have no automated tests. Only `npm run eval` calls them, and it needs a key. The mock fixtures are hand-written in the provider's response shape, not recorded from a model.
+- **Real providers:** the Anthropic and OpenAI adapters have no automated tests beyond request-shape unit tests (tool schema, prompt split, cache breakpoint). Only `npm run eval` calls them, and it needs a key. The mock fixtures are hand-written in the provider's response shape, not recorded from a model.
 
 ## Manual phone checklist
 

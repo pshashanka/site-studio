@@ -5,7 +5,7 @@ Pure TypeScript (no server, DB or React). Import everything from `src/shared`.
 ## Model
 - `Page {id, version, orderRev, sections}`, `Section {id, type, schemaVersion, rev, props}`, `Op` (4 kinds), `Changeset`, `SectionSnapshot` (`types.ts`).
 - Snapshots also carry `type`, `schemaVersion` and `rev` (PLAN lists only exists/props/afterSectionId/index) because a removed section can't be re-added without them.
-- `sectionRegistry[type]` = `{type, label, schemaVersion, schema, defaults()}` (`sections/*.ts`). `lookupSection(type)` returns `{known:false}` for unknown types so renderers can show a fallback. `validateProps(type, props)`. Render/EditForm live in `src/web`, keyed by type.
+- `sectionRegistry` is the single list of section types: `SectionType` and `SECTION_TYPES` derive from it, and the web `views` map is typed over `SectionType`, so a type without a view does not compile. `sectionRegistry[type]` = `{type, label, schemaVersion, schema, defaults()}` (`sections/*.ts`). `lookupSection(type)` returns `{known:false}` for unknown types so renderers can show a fallback. `validateProps(type, props)`. Render/EditForm live in `src/web`, keyed by type.
 - Protected fields are `T | null`; prose may contain `PLACEHOLDER_TOKEN` (`"[?]"`). Every array of objects inside props is an id'd list.
 - `seedPage()` is the Maple Street Bakery page (deterministic ids). Gallery images use the offline value `src: 'placeholder'` (no remote URLs; the UI draws neutral tiles).
 

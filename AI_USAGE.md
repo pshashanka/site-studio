@@ -2,7 +2,7 @@
 
 ## Planning
 
-The plan in [docs/PLAN.md](docs/PLAN.md) was drafted with Claude. It was then stress-tested through four review rounds by AI reviewer agents (product, domain, QA and code). My confidence that the plan would work rose from about 55 to 60 percent to about 90 percent over those rounds.
+The plan in [docs/PLAN.md](docs/PLAN.md) was drafted with Claude. It was then stress-tested through four review rounds by AI reviewer agents (product, domain, QA and code).
 
 The reviews forced these changes from my first instincts:
 
@@ -15,7 +15,7 @@ The reviews forced these changes from my first instincts:
 
 ## Implementation
 
-Implementation was delegated to Claude Code agents, coordinated by Claude Opus. Haiku handled the scaffold, docs and end-to-end tests. Sonnet handled the core model, the server and AI pipeline, and the web app. Each stage was verified before the next began: typecheck, tests, and headless-browser checks.
+Implementation was delegated to Claude Code agents and verified stage by stage (typecheck, tests, headless-browser checks).
 
 **Deviation from the plan.** The plan called for a thin vertical slice first, with commits showing that order. In practice the agents worked layer by layer (shared, then server, then web, then tests), so the commit history is layered and the first working end-to-end flow only existed once the web layer landed. The e2e tests came last, not first. A pre-submission review caught the mismatch; the plan text was corrected rather than the history rewritten.
 
