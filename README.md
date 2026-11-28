@@ -41,6 +41,8 @@ npm run reset       # wipe the database and reseed Maple Street Bakery
 
 `npm run e2e` needs a Chromium that Playwright can run. Install it with `npx playwright install chromium`, or point `PLAYWRIGHT_BROWSERS_PATH` at an existing browser cache.
 
+`npm run dev` serves the app on http://localhost:3000 (the API port) by proxying to Vite, which still runs on :5173 for hot reload. If you run `npm start` without a prior `npm run build`, the server prints what to run instead of a bare 404.
+
 ## Configuration
 
 Set in `.env` (see `.env.example`). Without `.env`, the defaults apply.
@@ -50,7 +52,7 @@ Set in `.env` (see `.env.example`). Without `.env`, the defaults apply.
 | `LLM_PROVIDER` | auto | `anthropic`, `openai` or `mock`. Auto picks Anthropic if `ANTHROPIC_API_KEY` is set, else OpenAI if `OPENAI_API_KEY` is set, else `mock` (Demo mode). An explicit provider without its key stops startup with a clear error. |
 | `ANTHROPIC_API_KEY` | none | Key for Claude. |
 | `OPENAI_API_KEY` | none | Key for OpenAI. |
-| `LLM_MODEL` | `claude-sonnet-5-5` (Anthropic); OpenAI: a placeholder default | Model for the chosen provider. For OpenAI, set `LLM_MODEL` to a model your key has access to; the built-in default is not guaranteed to exist for your account. |
+| `LLM_MODEL` | `claude-sonnet-5-5` (Anthropic); `gpt-5.5` (OpenAI) | Model **name** for the chosen provider — not the provider name. Leave empty to use the default above; set it only to a model your key has access to (e.g. `gpt-4.1`). |
 | `PORT` | `3000` | HTTP port for local runs. With Docker the container always listens on 3000; `PORT` in `.env` changes only the host side of the mapping (`${PORT:-3000}:3000`). |
 | `LLM_TIMEOUT_MS` | `60000` | Abort limit for one model call. A timeout shows as "the assistant is busy". |
 | `DB_PATH` | `./data/site-studio.db` | SQLite file. Docker mounts `./data`. |
