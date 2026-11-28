@@ -16,7 +16,7 @@
 - The fact guard misses coincidental matches (a repeated $4.50), prose street addresses, and copied hours.
 - No auth or rate limiting: keep it on your LAN.
 - Deviation: agents built by layer, not the planned thin slice, so the history is layered.
-- Demo fixtures are hand-written. Real models run only in `npm run eval`, which records input, cached and output tokens per edit in EVALS.md; cost per edit comes from there. Not run yet.
+- Demo fixtures are hand-written. Real models run only in `npm run eval`, which records input, cached and output tokens per edit in [EVALS.md](EVALS.md); cost per edit comes from there. Run once against OpenAI `gpt-5.5`: 28/30 passed.
 
 ## What I cut
 
@@ -45,4 +45,5 @@ Claude drafted the plan; AI reviewers stress-tested it over four rounds; Claude 
 
 - 214 Vitest tests: 161 unit and 53 integration, with scripted model replies for malformed output, 401, 429, timeouts, conflicts, mass delete and fact-guard blanking.
 - 2 Playwright flows at 390x844 in mock mode: a hand edit survives a reload; an assistant change is undone and stays undone.
-- Not yet done: real-model evals (`npm run eval`) and a real-phone pass.
+- 28/30 real-model evals on OpenAI `gpt-5.5` ([EVALS.md](EVALS.md)); the two misses are the warmer/shorter rewrite dropping the bakery name.
+- Not yet done: a real-phone pass.
