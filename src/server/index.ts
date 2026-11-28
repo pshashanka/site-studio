@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
 import { openDb } from './db';
+import { createDevProxy } from './devProxy';
 import { selectProvider } from './llm';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +24,8 @@ const api = createApp({ db: openDb(), llm });
 const app = express();
 app.use(api);
 
-// Production: serve the built web app, with SPA fallback to index.html.
+// Serve the web app: the built bundle when present, otherwise proxy to the
+// Vite dev server so `npm run dev` also works on http://localhost:3000.
 const indexHtml = path.join(webDir, 'index.html');
 if (existsSync(indexHtml)) {
   app.use(express.static(webDir));
@@ -31,6 +33,8 @@ if (existsSync(indexHtml)) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     res.sendFile(indexHtml);
   });
+} else {
+  app.use(createDevProxy({ target: process.env.VITE_DEV_ORIGIN ?? 'http://localhost:5173', port }));
 }
 
 app.listen(port, () => {

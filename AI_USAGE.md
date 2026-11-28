@@ -25,4 +25,7 @@ Implementation was delegated to Claude Code agents and verified stage by stage (
 
 ## My review and overrides (Shashanka)
 
-<!-- TODO(Shashanka): add what you changed after reviewing the code yourself. -->
+- **Fixed `Cannot GET /` on http://localhost:3000 in dev.** The Express server only served the built `dist/web` bundle, so `npm run dev` opened on :3000 404'd while the app was actually on Vite's :5173. I added a dev proxy ([`src/server/devProxy.ts`](src/server/devProxy.ts)) that forwards browser requests to Vite when no build exists, so dev now works on :3000 too; `npm run dev` keeps HMR by pointing Vite's websocket at its own port. A missing build without Vite now explains what to run instead of a bare 404.
+- **Narrowed the Vite `/api` proxy.** It used a bare `/api` prefix, which also matched module paths such as `/api.ts` and, once the dev proxy existed, looped between the two servers. It now matches only `/api` and `/api/...`.
+- **Fixed the chat assistant's "model `openai` does not exist" error.** The local `.env` had `LLM_MODEL=openai`, so the OpenAI adapter sent the provider name as the model name. Cleared it so the built-in default (`gpt-5.5`, which the key has access to) is used.
+- **Clarified `.env.example`.** `LLM_MODEL` now documents that it takes a model name, not a provider name, with the defaults and an example.

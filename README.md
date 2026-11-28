@@ -32,7 +32,7 @@ Anything else gets a list of these suggestions.
 
 ```sh
 npm ci
-npm run dev         # API on :3000, Vite on :5173 (open http://localhost:5173)
+npm run dev         # API on :3000, web app on http://localhost:3000 (Vite HMR on :5173)
 npm test            # unit and integration tests (Vitest)
 npm run e2e         # two Playwright flows at 390x844, mock mode, fresh database
 npm run eval        # AI evals against a real provider (needs a key); writes EVALS.md
