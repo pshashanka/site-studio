@@ -43,6 +43,6 @@ Claude drafted the plan; AI reviewers stress-tested it over four rounds; Claude 
 
 ## How I know it works
 
-- 210 Vitest tests: 157 unit and 53 integration, with scripted model replies for malformed output, 401, 429, timeouts, conflicts, mass delete and fact-guard blanking.
+- 214 Vitest tests: 161 unit and 53 integration, with scripted model replies for malformed output, 401, 429, timeouts, conflicts, mass delete and fact-guard blanking.
 - 2 Playwright flows at 390x844 in mock mode: a hand edit survives a reload; an assistant change is undone and stays undone.
 - Not yet done: real-model evals (`npm run eval`) and a real-phone pass.
