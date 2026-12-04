@@ -1,9 +1,10 @@
-import { deepEqual, sectionLabel, sectionRegistry, type Changeset, type Op, type Page, type Props, type Section, type SectionType } from '../shared';
+import { deepEqual, sectionLabel, sectionRegistry, type Changeset, type Op, type Page, type Props, type Section, type SectionStyle, type SectionType, type Theme } from '../shared';
 import { api, NetworkError } from './api';
 import { clearDraft, loadDraft, type Draft } from './drafts';
 import { describeChange } from './format';
 import { applyChanges, changedProps, hasChanges } from './merge';
 import { createSaveQueue, requestFor } from './saveQueue';
+import { applyTheme } from './theme';
 import type { Event, SheetState, State } from './state';
 
 const findSection = (page: Page, id: string): Section | undefined => page.sections.find((s) => s.id === id);
@@ -100,6 +101,26 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
         const added = Object.keys(changeset.after).find((id) => changeset.after[id]!.exists && !changeset.before[id]?.exists);
         if (added) openSheet(added);
       },
+    );
+  }
+
+  // Design (theme) and per-section layout ------------------------------------------------
+
+  function updateTheme(next: Theme) {
+    return change(
+      () => [{ op: 'update_theme', props: next }],
+      (changeset) => toast('Design saved', changeset.id),
+    ).then(() => {
+      // If the save did not land, snap the live preview back to the authoritative theme.
+      if (!deepEqual(page.theme, next)) applyTheme(page.theme);
+    });
+  }
+
+  function updateSectionStyle(sectionId: string, style: SectionStyle) {
+    const label = sectionLabel(findSection(page, sectionId)?.type ?? 'section');
+    return change(
+      () => [{ op: 'update_section_style', sectionId, style }],
+      (changeset) => toast(`Updated ${label} layout`, changeset.id),
     );
   }
 
@@ -301,6 +322,10 @@ export function createActions(initialPage: Page, dispatch: (event: Event) => voi
     openPicker: (afterSectionId: string | null) => dispatch({ type: 'picker', picker: { afterSectionId } }),
     closePicker: () => dispatch({ type: 'picker', picker: null }),
     updateDraft: (draft: SheetState['draft']) => dispatch({ type: 'sheet/patch', patch: { draft } }),
+    updateTheme,
+    updateSectionStyle,
+    setDesignOpen: (open: boolean) => dispatch({ type: 'designOpen', open }),
+    setStyleSheet: (sheet: State['styleSheet']) => dispatch({ type: 'styleSheet', sheet }),
     dismissToast: () => dispatch({ type: 'toast', toast: null }),
     dismissUndoPrompt: () => dispatch({ type: 'undoPrompt', prompt: null }),
     dismissChangeBar: () => dispatch({ type: 'changeBar', bar: null }),

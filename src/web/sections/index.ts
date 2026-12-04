@@ -1,8 +1,16 @@
 import type { ComponentType } from 'react';
 import { isKnownSectionType, type Props, type SectionType } from '../../shared';
 import { AboutSection } from './AboutSection';
+import { A2UIForm } from './A2UIForm';
+import { A2UISection } from './A2UISection';
 import { AnnouncementSection } from './AnnouncementSection';
 import { ContactSection } from './ContactSection';
+import { CtaForm } from './CtaForm';
+import { CtaSection } from './CtaSection';
+import { FaqForm } from './FaqForm';
+import { FaqSection } from './FaqSection';
+import { FeaturesForm } from './FeaturesForm';
+import { FeaturesSection } from './FeaturesSection';
 import { fieldListForm } from './FieldListForm';
 import { GalleryForm } from './GalleryForm';
 import { GallerySection } from './GallerySection';
@@ -11,6 +19,8 @@ import { HoursForm } from './HoursForm';
 import { HoursSection } from './HoursSection';
 import { MenuForm } from './MenuForm';
 import { MenuSection } from './MenuSection';
+import { TestimonialsForm } from './TestimonialsForm';
+import { TestimonialsSection } from './TestimonialsSection';
 import type { EditProps } from './props';
 
 export interface SectionView {
@@ -46,6 +56,11 @@ const views: Record<SectionType, SectionView> = {
   menu: view(MenuSection, MenuForm),
   gallery: view(GallerySection, GalleryForm),
   hours: view(HoursSection, HoursForm),
+  features: view(FeaturesSection, FeaturesForm),
+  cta: view(CtaSection, CtaForm),
+  testimonials: view(TestimonialsSection, TestimonialsForm),
+  faq: view(FaqSection, FaqForm),
+  a2ui: view(A2UISection, A2UIForm),
 };
 
 /** The view for a section type, or null for a type this build doesn't know. */

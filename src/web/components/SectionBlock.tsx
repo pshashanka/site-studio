@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { sectionLabel, type Section } from '../../shared';
+import { normalizeStyle, sectionLabel, type Section } from '../../shared';
 import { FallbackSection } from '../sections/FallbackSection';
 import { viewFor } from '../sections';
 import { useStudio } from '../state';
@@ -10,7 +10,7 @@ interface SectionBlockProps {
   isLast: boolean;
 }
 
-/** One section on the page. Tapping it selects it and shows the Edit / up / down / Delete toolbar. */
+/** One section on the page. Tapping it selects it and shows the Edit / Style / up / down / Delete toolbar. */
 export function SectionBlock({ section, isFirst, isLast }: SectionBlockProps) {
   const { state, actions } = useStudio();
   const ref = useRef<HTMLElement>(null);
@@ -18,6 +18,7 @@ export function SectionBlock({ section, isFirst, isLast }: SectionBlockProps) {
   const selected = state.selectedId === section.id;
   const flash = state.flash?.sectionId === section.id ? state.flash.nonce : null;
   const view = viewFor(section.type);
+  const style = normalizeStyle(section.style);
 
   useEffect(() => {
     if (flash === null) return;
@@ -26,7 +27,7 @@ export function SectionBlock({ section, isFirst, isLast }: SectionBlockProps) {
   }, [flash]);
 
   return (
-    <section ref={ref} className="block" data-selected={selected} aria-label={label}>
+    <section ref={ref} className="block" data-selected={selected} data-align={style.align} data-bg={style.background} aria-label={label}>
       <button type="button" className="block-hit" aria-label={`${selected ? 'Deselect' : 'Select'} ${label} section`} aria-pressed={selected} onClick={() => actions.select(selected ? null : section.id)} />
       {view ? <view.Render props={section.props} /> : <FallbackSection section={section} />}
       {flash !== null && <div key={flash} className="flash" aria-hidden="true" />}
@@ -37,6 +38,9 @@ export function SectionBlock({ section, isFirst, isLast }: SectionBlockProps) {
               Edit
             </button>
           )}
+          <button type="button" className="btn btn-secondary" onClick={() => actions.setStyleSheet({ sectionId: section.id })}>
+            Style
+          </button>
           <button type="button" className="btn btn-secondary" aria-label={`Move ${label} up`} disabled={isFirst} onClick={() => void actions.moveSection(section.id, 'up')}>
             ↑
           </button>

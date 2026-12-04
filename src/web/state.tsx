@@ -54,6 +54,10 @@ export interface State {
   chat: { messages: ChatMessage[]; panel: 'peek' | 'open'; busy: boolean; error: string | null; /** The message being answered, echoed at once. */ pending: string | null };
   history: HistoryEntry[];
   historyOpen: boolean;
+  /** The design (theme) panel is open. */
+  designOpen: boolean;
+  /** The per-section layout sheet is open for this section. */
+  styleSheet: { sectionId: string } | null;
 }
 
 export type Event =
@@ -73,7 +77,9 @@ export type Event =
   | { type: 'chat/busy'; busy: boolean; error?: string | null; pending?: string }
   | { type: 'chat/messages'; messages: ChatMessage[] }
   | { type: 'history'; entries: HistoryEntry[] }
-  | { type: 'historyOpen'; open: boolean };
+  | { type: 'historyOpen'; open: boolean }
+  | { type: 'designOpen'; open: boolean }
+  | { type: 'styleSheet'; sheet: State['styleSheet'] };
 
 export interface Initial {
   config: Config;
@@ -98,6 +104,8 @@ export function initialState({ config, page, messages, history }: Initial): Stat
     chat: { messages, panel: 'peek', busy: false, error: null, pending: null },
     history,
     historyOpen: false,
+    designOpen: false,
+    styleSheet: null,
   };
 }
 
@@ -137,6 +145,10 @@ export function reducer(state: State, event: Event): State {
       return { ...state, history: event.entries };
     case 'historyOpen':
       return { ...state, historyOpen: event.open };
+    case 'designOpen':
+      return { ...state, designOpen: event.open };
+    case 'styleSheet':
+      return { ...state, styleSheet: event.sheet };
   }
 }
 

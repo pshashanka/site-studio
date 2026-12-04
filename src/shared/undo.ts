@@ -2,6 +2,7 @@ import { deepEqual } from './deepEqual';
 import type { IdGen } from './ids';
 import { applyOps, type ApplyResult } from './reducer';
 import { snapshotSection } from './snapshot';
+import { normalizeStyle, THEME_KEY } from './theme';
 import type { Changeset, Op, Page, SectionSnapshot } from './types';
 
 /** The page already matches what the changeset started from, so there is nothing to reverse. */
@@ -23,19 +24,23 @@ export type UndoResult =
 
 /**
  * Sections whose current state no longer matches what the changeset left
- * behind. Props and existence are always compared; position only for sections
- * the changeset moved, so unrelated reordering elsewhere is not a conflict.
+ * behind. Props, style and existence are always compared; position only for
+ * sections the changeset moved, so unrelated reordering elsewhere is not a
+ * conflict. The sentinel THEME_KEY is returned when the theme changed since.
  */
 export function findUndoConflicts(page: Page, changeset: Changeset): string[] {
   const moved = movedSectionIds(changeset);
-  return Object.keys(changeset.after).filter((id) => {
+  const conflicts = Object.keys(changeset.after).filter((id) => {
     const expected = changeset.after[id]!;
     const current = snapshotSection(page, id);
     if (current.exists !== expected.exists) return true;
     if (!expected.exists) return false;
     if (!deepEqual(current.props, expected.props)) return true;
+    if (!deepEqual(normalizeStyle(current.style), normalizeStyle(expected.style))) return true;
     return moved.has(id) && current.afterSectionId !== expected.afterSectionId;
   });
+  if (themeTouched(changeset) && !deepEqual(page.theme, changeset.themeAfter!)) conflicts.push(THEME_KEY);
+  return conflicts;
 }
 
 /**
@@ -54,16 +59,19 @@ export function planUndo(page: Page, changeset: Changeset, opts: { force?: boole
     want: snap,
     have: snapshotSection(page, id),
   }));
-  // Every touched section is already as it was before (moves compared only for sections the change moved).
-  const alreadyUndone = wanted.every(({ id, want, have }) =>
-    want.exists
-      ? have.exists && deepEqual(want.props, have.props) && (!moved.has(id) || have.afterSectionId === want.afterSectionId)
-      : !have.exists,
-  );
+  // Every touched section is already as it was before (moves compared only for sections the change moved),
+  // and the theme is already back where it started.
+  const alreadyUndone =
+    wanted.every(({ id, want, have }) =>
+      want.exists
+        ? have.exists && deepEqual(want.props, have.props) && deepEqual(normalizeStyle(want.style), normalizeStyle(have.style)) && (!moved.has(id) || have.afterSectionId === want.afterSectionId)
+        : !have.exists,
+    ) && themeAlreadyUndone(page, changeset);
   const byOriginalIndex = (a: { want: SectionSnapshot }, b: { want: SectionSnapshot }) =>
     (a.want.index ?? 0) - (b.want.index ?? 0);
 
   const updates = wanted.filter((s) => s.want.exists && s.have.exists && !deepEqual(s.want.props, s.have.props));
+  const restyles = wanted.filter((s) => s.want.exists && s.have.exists && !deepEqual(normalizeStyle(s.want.style), normalizeStyle(s.have.style)));
   const removals = wanted.filter((s) => !s.want.exists && s.have.exists);
   const readds = wanted.filter((s) => s.want.exists && !s.have.exists).sort(byOriginalIndex);
   const moves = wanted.filter((s) => s.want.exists && s.have.exists && moved.has(s.id)).sort(byOriginalIndex);
@@ -71,8 +79,14 @@ export function planUndo(page: Page, changeset: Changeset, opts: { force?: boole
   const order = page.sections.map((s) => s.id);
   const ops: Op[] = [];
 
+  if (themeTouched(changeset) && !deepEqual(page.theme, changeset.themeBefore!)) {
+    ops.push({ op: 'update_theme', props: changeset.themeBefore! });
+  }
   for (const { id, want } of updates) {
     ops.push({ op: 'update_section', sectionId: id, props: want.props! });
+  }
+  for (const { id, want } of restyles) {
+    ops.push({ op: 'update_section_style', sectionId: id, style: normalizeStyle(want.style) });
   }
   for (const { id } of removals) {
     ops.push({ op: 'remove_section', sectionId: id });
@@ -88,6 +102,7 @@ export function planUndo(page: Page, changeset: Changeset, opts: { force?: boole
       sectionId: id,
       // The removal was a change to this section, so its rev must move past what clients saw.
       rev: (want.rev ?? 0) + 1,
+      style: normalizeStyle(want.style),
     });
     order.splice(afterSectionId === null ? 0 : order.indexOf(afterSectionId) + 1, 0, id);
   }
@@ -136,4 +151,14 @@ function movedSectionIds(changeset: Changeset): Set<string> {
   const ids = new Set<string>();
   for (const op of changeset.ops) if (op.op === 'move_section') ids.add(op.sectionId);
   return ids;
+}
+
+/** True when this changeset recorded a theme change (before and after are both present). */
+function themeTouched(changeset: Changeset): boolean {
+  return changeset.themeBefore !== undefined && changeset.themeAfter !== undefined;
+}
+
+/** True when the page's theme already matches what it was before the changeset. */
+function themeAlreadyUndone(page: Page, changeset: Changeset): boolean {
+  return !themeTouched(changeset) || deepEqual(page.theme, changeset.themeBefore);
 }

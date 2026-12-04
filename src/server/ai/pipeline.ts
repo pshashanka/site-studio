@@ -16,7 +16,9 @@ import type { ChatMessage, PendingConfirmation, Store } from '../db';
 import { LLMError, toLLMError, type LLMMessage, type LLMProvider, type LLMResponse, type SystemPrompt, type TokenUsage, type ToolCall } from '../llm/types';
 import { commitOps, sectionLabels, undoChangeset, undoneByMap } from '../service';
 import { describeBlanked, guardOps, type Blanked } from './factGuard';
+import { createStateGraph, END } from './graph';
 import { buildSystemPrompt, historyMessages, RECENT_CHANGESETS, TOOLS } from './prompt';
+import { checkConsistency, describeConsistency, verifyOps } from './verify';
 
 export const DEFAULT_MODEL_TIMEOUT_MS = 60_000;
 
@@ -34,6 +36,8 @@ export interface ChatDeps {
   now?: () => Date;
   /** Receives token usage of every model call (used by the eval script). */
   onUsage?: (u: TokenUsage) => void;
+  /** When true (and the provider is real), run a reviewer pass before committing an edit. */
+  verify?: boolean;
 }
 
 export interface ChatResult {
@@ -112,48 +116,83 @@ export async function runChat(deps: ChatDeps, message: string): Promise<ChatResu
   };
   const fail = (error: ChatErrorCode, text: string) => finish({ text, error }, { error });
 
-  let retries = 1;
-  let conflict: { id: string; text: string } | undefined;
+  const ctx: Ctx = {
+    ...deps,
+    verify: deps.verify ?? process.env.LLM_VERIFY === '1',
+    now,
+    idGen,
+    csId,
+    snapshot,
+    base,
+    recent,
+    message,
+    prevAssistant,
+    pending,
+  };
+  const graph = createStateGraph<TurnState>();
 
-  for (let call = 0; call < MAX_MODEL_CALLS; call++) {
-    let res: LLMResponse;
-    try {
-      res = await callModel(llm, system, messages, deps.timeoutMs ?? modelTimeoutMs());
-    } catch (err) {
-      const e = toLLMError(err);
-      if (e.kind === 'auth') return fail('auth', `The AI provider rejected the API key${e.status ? ` (${e.status})` : ''}. Check the key in .env and restart the server.`);
-      if (e.kind === 'rate_limit' || e.kind === 'timeout') return fail('busy', 'The assistant is busy, try again in a moment.');
-      return fail('failed', `The assistant ran into a problem: ${e.message}`);
-    }
-    if (res.usage) deps.onUsage?.(res.usage);
+  graph
+    .addNode('call_model', async (s) => {
+      try {
+        const res = await callModel(llm, system, s.messages, deps.timeoutMs ?? modelTimeoutMs());
+        if (res.usage) deps.onUsage?.(res.usage);
+        return { ...s, last: res, calls: s.calls + 1 };
+      } catch (err) {
+        return { ...s, callError: toLLMError(err), calls: s.calls + 1 };
+      }
+    })
+    .addNode('route', async (s) => {
+      const err = s.callError;
+      if (err) {
+        if (err.kind === 'auth') return { ...s, result: fail('auth', `The AI provider rejected the API key${err.status ? ` (${err.status})` : ''}. Check the key in .env and restart the server.`) };
+        if (err.kind === 'rate_limit' || err.kind === 'timeout') return { ...s, result: fail('busy', 'The assistant is busy, try again in a moment.') };
+        return { ...s, result: fail('failed', `The assistant ran into a problem: ${err.message}`) };
+      }
+      const res = s.last!;
+      if (res.toolCalls.length === 0) {
+        const text = res.text?.trim() || "Sorry, I didn't catch that. What would you like to change?";
+        return {
+          ...s,
+          result: s.conflict
+            ? finish({ text, undoConflict: { id: s.conflict.id } })
+            : finish({ text, suggestions: res.suggestions?.length ? res.suggestions : undefined }),
+        };
+      }
+      return { ...s, step: await handleToolCalls(res, ctx) };
+    })
+    .addNode('commit', (s) => {
+      const { stored, ...extra } = (s.step as Extract<Step, { kind: 'done' }>).result;
+      return { ...s, result: finish(stored, extra) };
+    })
+    .addNode('feedback', (s) => {
+      const res = s.last!;
+      const step = s.step!;
+      const results = res.toolCalls.map((c, i) => ({
+        role: 'tool' as const,
+        toolCallId: c.id,
+        content: i === 0 ? (step.kind === 'retry' ? `Error: ${step.errors.join('; ')}. Fix this and call the tool again.` : step.kind === 'tool_result' ? step.content : 'Not executed.') : 'Not executed.',
+      }));
+      const next = [...s.messages, { role: 'assistant' as const, content: res.text, toolCalls: res.toolCalls }, ...results];
+      if (step.kind === 'retry') {
+        return s.retries <= 0
+          ? { ...s, result: fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?") }
+          : { ...s, messages: next, retries: s.retries - 1 };
+      }
+      // tool_result: the owner has to confirm an undo conflict. Ask again until the call budget is spent.
+      const conflictStep = step as Extract<Step, { kind: 'tool_result' }>;
+      const conflict = { id: conflictStep.conflictId, text: conflictStep.conflictText };
+      return s.calls >= MAX_MODEL_CALLS
+        ? { ...s, result: finish({ text: conflict.text, undoConflict: { id: conflict.id } }) }
+        : { ...s, messages: next, conflict };
+    });
 
-    if (res.toolCalls.length === 0) {
-      const text = res.text?.trim() || "Sorry, I didn't catch that. What would you like to change?";
-      if (conflict) return finish({ text, undoConflict: { id: conflict.id } });
-      return finish({ text, suggestions: res.suggestions?.length ? res.suggestions : undefined });
-    }
+  graph.addEdge('call_model', 'route');
+  graph.addConditionalEdges('route', (s) => (s.result ? END : s.step!.kind === 'done' ? 'commit' : 'feedback'));
+  graph.addEdge('commit', END);
+  graph.addConditionalEdges('feedback', (s) => (s.result ? END : 'call_model'));
 
-    const step = handleToolCalls(res, { ...deps, now, idGen, csId, snapshot, base, recent, message, prevAssistant, pending });
-    if (step.kind === 'done') {
-      const { stored, ...extra } = step.result;
-      return finish(stored, extra);
-    }
-    // Feed the outcome back to the model as tool results and let it respond.
-    const results = res.toolCalls.map((c, i) => ({
-      role: 'tool' as const,
-      toolCallId: c.id,
-      content: i === 0 ? (step.kind === 'retry' ? `Error: ${step.errors.join('; ')}. Fix this and call the tool again.` : step.content) : 'Not executed.',
-    }));
-    if (step.kind === 'retry') {
-      if (retries-- <= 0) return fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
-    } else {
-      conflict = { id: step.conflictId, text: step.conflictText };
-    }
-    messages.push({ role: 'assistant', content: res.text, toolCalls: res.toolCalls }, ...results);
-  }
-
-  if (conflict) return finish({ text: conflict.text, undoConflict: { id: conflict.id } });
-  return fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
+  const state = await graph.run('call_model', { result: null, messages, last: null, callError: null, step: null, calls: 0, retries: 1 }, MAX_MODEL_CALLS * 3 + 4);
+  return state.result ?? fail('failed', "I couldn't make that change. Nothing on the page was changed — could you try rephrasing?");
 }
 
 async function callModel(llm: LLMProvider, system: SystemPrompt, messages: LLMMessage[], timeoutMs: number): Promise<LLMResponse> {
@@ -186,7 +225,21 @@ interface Ctx extends ChatDeps {
   pending: PendingConfirmation | undefined;
 }
 
-function handleToolCalls(res: LLMResponse, ctx: Ctx): Step {
+/** State threaded through the turn graph. */
+interface TurnState {
+  result: ChatResult | null;
+  messages: LLMMessage[];
+  last: LLMResponse | null;
+  callError: LLMError | null;
+  step: Step | null;
+  /** Model calls made so far (bounds the undo-conflict loop). */
+  calls: number;
+  /** Retries left for a malformed batch before failing the turn. */
+  retries: number;
+  conflict?: { id: string; text: string };
+}
+
+async function handleToolCalls(res: LLMResponse, ctx: Ctx): Promise<Step> {
   const edits = res.toolCalls.filter((c) => c.name === 'edit_page');
   if (edits.length > 0) return handleEdit(edits, res.text, ctx);
   const undo = res.toolCalls.find((c) => c.name === 'undo_changeset');
@@ -194,7 +247,7 @@ function handleToolCalls(res: LLMResponse, ctx: Ctx): Step {
   return { kind: 'retry', errors: [`Unknown tool "${res.toolCalls[0]!.name}". Use edit_page or undo_changeset`] };
 }
 
-function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step {
+async function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Promise<Step> {
   const { store, snapshot, base, message, prevAssistant, pending } = ctx;
 
   // 1. Parse + Zod + id rules (dry run against the page the model saw).
@@ -218,13 +271,7 @@ function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step
   // 2. Rebase against the snapshot: did she edit a section I'm touching while I worked?
   const current = store.getPage();
   const rebase = canApply(current, base, ops);
-  if (!rebase.ok) {
-    const labels = [...new Set(sectionLabels(rebase.sectionIds, current))];
-    const text = labels.length
-      ? `You edited ${joinNames(labels)} while I was working — try again?`
-      : 'The page layout changed while I was working — try again?';
-    return { kind: 'done', result: { error: 'conflict', stored: { text, error: 'conflict' } } };
-  }
+  if (!rebase.ok) return rebaseConflict(current, rebase.sectionIds);
 
   // 3. Server-enforced safety rule: a batch removing more than half the sections is applied only
   // if the server itself asked about it on the previous turn, for at least these sections.
@@ -241,6 +288,24 @@ function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step
   // 4. Fact guard, then re-validate by applying.
   const guarded = guardOps(ops, { message, page: current, recent: ctx.recent });
   const summary = summaries.join(' ') || text?.trim() || 'Updated the page.';
+
+  // 5. Optional reviewer pass (real providers only): the model's plan is checked once more.
+  let latest = current;
+  if (ctx.verify && !ctx.llm.demoMode) {
+    try {
+      const verdict = await verifyOps(ctx.llm, { ops: guarded.ops, summary, message }, ctx.timeoutMs ?? modelTimeoutMs());
+      if (!verdict.ok) {
+        return { kind: 'retry', errors: verdict.problems.length ? verdict.problems.map((p) => `Reviewer: ${p}`) : ['The reviewer rejected the edit.'] };
+      }
+    } catch {
+      // The reviewer is best-effort: a failed review never blocks the edit.
+    }
+    // The review awaited: the owner may have edited meanwhile. Re-check before committing.
+    latest = store.getPage();
+    const rebaseNow = canApply(latest, base, ops);
+    if (!rebaseNow.ok) return rebaseConflict(latest, rebaseNow.sectionIds);
+  }
+
   let applied;
   try {
     applied = commitOps(store, {
@@ -258,7 +323,8 @@ function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx): Step
     }
     throw err;
   }
-  const nudge = describeBlanked(guarded.blanked) ?? undefined;
+  const inconsistencies = checkConsistency(latest, applied.page);
+  const nudge = [describeBlanked(guarded.blanked), describeConsistency(inconsistencies)].filter(Boolean).join(' ') || undefined;
   return {
     kind: 'done',
     result: {
@@ -306,4 +372,13 @@ function issueLines(error: z.ZodError, prefix: string): string[] {
 
 function joinNames(names: string[]): string {
   return names.length <= 1 ? (names[0] ?? 'a section') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** A stale edit: the owner changed a touched section while the assistant was working. */
+function rebaseConflict(page: Page, sectionIds: string[]): Step {
+  const labels = [...new Set(sectionLabels(sectionIds, page))];
+  const text = labels.length
+    ? `You edited ${joinNames(labels)} while I was working — try again?`
+    : 'The page layout changed while I was working — try again?';
+  return { kind: 'done', result: { error: 'conflict', stored: { text, error: 'conflict' } } };
 }

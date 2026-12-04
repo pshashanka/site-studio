@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { ChatPanel } from './components/ChatPanel';
+import { DesignPanel } from './components/DesignPanel';
 import { EditSheet } from './components/EditSheet';
 import { Header } from './components/Header';
 import { HistoryPanel } from './components/HistoryPanel';
 import { PageView } from './components/PageView';
 import { Prompts } from './components/Prompts';
+import { SectionStyleSheet } from './components/SectionStyleSheet';
 import { Toast } from './components/Toast';
 import { TypePicker } from './components/TypePicker';
 import { StudioProvider, useStudio, type Initial } from './state';
+import { applyTheme } from './theme';
 import { useVisualViewport } from './useVisualViewport';
 
 function Studio() {
-  const { actions } = useStudio();
+  const { state, actions } = useStudio();
   useVisualViewport();
   useEffect(() => actions.restoreDraft(), [actions]);
+  useEffect(() => applyTheme(state.page.theme), [state.page.theme]);
   return (
     <>
       <Header />
@@ -23,6 +27,8 @@ function Studio() {
       <TypePicker />
       <EditSheet />
       <HistoryPanel />
+      <DesignPanel />
+      <SectionStyleSheet />
       <Prompts />
       <Toast />
     </>

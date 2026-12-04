@@ -3,6 +3,7 @@ import { ValidationError } from './errors';
 import type { IdGen } from './ids';
 import { isKnownSectionType, sectionRegistry, validateProps } from './registry';
 import { snapshotSections } from './snapshot';
+import { DEFAULT_SECTION_STYLE, normalizeStyle, sectionStyleSchema, themeSchema, type Theme } from './theme';
 import type { AddSectionOp, MoveSectionOp, Op, Page, Props, Section, SnapshotMap } from './types';
 
 export interface ApplyOptions {
@@ -20,6 +21,9 @@ export interface ApplyResult {
   /** Snapshots of only the touched sections, before and after the batch. */
   before: SnapshotMap;
   after: SnapshotMap;
+  /** The theme before and after the batch, present only when it changed. */
+  themeBefore?: Theme;
+  themeAfter?: Theme;
 }
 
 /**
@@ -29,6 +33,7 @@ export interface ApplyResult {
  */
 export function applyOps(page: Page, ops: readonly Op[], opts: ApplyOptions): ApplyResult {
   let sections: Section[] = page.sections.map((s) => ({ ...s }));
+  let theme: Theme = page.theme;
   const touched: string[] = [];
   const addedRevs = new Map<string, number>();
   const touch = (id: string) => {
@@ -41,6 +46,29 @@ export function applyOps(page: Page, ops: readonly Op[], opts: ApplyOptions): Ap
         const current = requireSection(sections, op.sectionId);
         const props = mergeAndValidate(current, op.props, opts);
         sections = sections.map((s) => (s.id === current.id ? { ...s, props } : s));
+        touch(op.sectionId);
+        break;
+      }
+      case 'update_theme': {
+        const result = themeSchema.safeParse(op.props);
+        if (!result.success) {
+          throw new ValidationError('invalid_props', 'Invalid theme', {
+            issues: result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
+          });
+        }
+        theme = result.data;
+        break;
+      }
+      case 'update_section_style': {
+        const current = requireSection(sections, op.sectionId);
+        const result = sectionStyleSchema.safeParse(op.style);
+        if (!result.success) {
+          throw new ValidationError('invalid_props', `Invalid style for section ${op.sectionId}`, {
+            sectionId: op.sectionId,
+            issues: result.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
+          });
+        }
+        sections = sections.map((s) => (s.id === current.id ? { ...s, style: result.data } : s));
         touch(op.sectionId);
         break;
       }
@@ -67,16 +95,20 @@ export function applyOps(page: Page, ops: readonly Op[], opts: ApplyOptions): Ap
     }
   }
 
+  const themeTouched = !deepEqual(page.theme, theme);
   const result: Page = {
     ...page,
     version: page.version + 1,
     orderRev: sameOrder(page.sections, sections) ? page.orderRev : page.orderRev + 1,
+    themeRev: themeTouched ? page.themeRev + 1 : page.themeRev,
+    theme,
     sections: sections.map((s) => withBumpedRev(s, page, addedRevs)),
   };
   return {
     page: result,
     before: snapshotSections(page, touched),
     after: snapshotSections(result, touched),
+    ...(themeTouched ? { themeBefore: page.theme, themeAfter: theme } : {}),
   };
 }
 
@@ -118,7 +150,8 @@ function buildSection(op: AddSectionOp, sections: Section[], opts: ApplyOptions)
   const merged: Props = { ...(module.defaults() as Props), ...op.props };
   const withIds = opts.restore ? merged : assignItemIds(merged, new Set(), opts.idGen);
   const props = validateOrThrow(op.type, withIds, id);
-  return { id, type: op.type, schemaVersion: module.schemaVersion, rev: 1, props };
+  const style = opts.restore && op.style !== undefined ? normalizeStyle(op.style) : { ...DEFAULT_SECTION_STYLE };
+  return { id, type: op.type, schemaVersion: module.schemaVersion, rev: 1, props, style };
 }
 
 function mergeAndValidate(current: Section, patch: Props, opts: ApplyOptions): Props {
@@ -144,11 +177,13 @@ function validateOrThrow(type: Parameters<typeof validateProps>[0], props: Props
   return result.props;
 }
 
-/** Revs move once per batch, and only for sections whose props actually changed. */
+/** Revs move once per batch, and only for sections whose props or style actually changed. */
 function withBumpedRev(section: Section, before: Page, addedRevs: Map<string, number>): Section {
   const original = before.sections.find((s) => s.id === section.id);
   if (!original) return { ...section, rev: addedRevs.get(section.id) ?? section.rev };
-  return deepEqual(original.props, section.props) ? { ...section, rev: original.rev } : { ...section, rev: original.rev + 1 };
+  const same =
+    deepEqual(original.props, section.props) && deepEqual(normalizeStyle(original.style), normalizeStyle(section.style));
+  return same ? { ...section, rev: original.rev } : { ...section, rev: original.rev + 1 };
 }
 
 function sameOrder(a: Section[], b: Section[]): boolean {

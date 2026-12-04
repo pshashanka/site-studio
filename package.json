@@ -13,6 +13,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "eval": "tsx scripts/eval.ts",
+    "eval:guards": "tsx scripts/eval-guards.ts",
     "reset": "tsx scripts/reset.ts",
     "typecheck": "tsc --noEmit"
   },

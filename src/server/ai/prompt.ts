@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { opSchema, sectionRegistry, SECTION_TYPES, type Changeset, type Page } from '../../shared';
+import { opSchema, sectionRegistry, SECTION_TYPES, themeSchema, type Changeset, type Page } from '../../shared';
 import type { ChatMessage } from '../db';
 import type { LLMMessage, SystemPrompt, ToolDef } from '../llm/types';
 
@@ -30,9 +30,10 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'edit_page',
     description:
-      'Apply one batch of edits to the page, atomically. Use for every content change. ' +
+      'Apply one batch of edits to the page, atomically. Use for every content or design change. ' +
       'ops is an array of: {op:"update_section", sectionId, props} (shallow merge of top-level props; arrays are replaced whole, so resend the full array), ' +
-      '{op:"add_section", type, props, afterSectionId|null}, {op:"remove_section", sectionId}, {op:"move_section", sectionId, afterSectionId|null}. ' +
+      '{op:"add_section", type, props, afterSectionId|null}, {op:"remove_section", sectionId}, {op:"move_section", sectionId, afterSectionId|null}, ' +
+      '{op:"update_theme", props} (the complete theme object, see DESIGN), {op:"update_section_style", sectionId, style} (align + background). ' +
       'summary is one short plain sentence telling the owner what you did.',
     inputSchema: {
       type: 'object',
@@ -95,6 +96,12 @@ ${typeSchemas()}
 - update_section merges top-level props shallowly. Arrays (categories, images) are replaced whole, and "days" in hours is replaced whole, so include every day.
 - Positions use anchors: afterSectionId is the id of the section above the target, or null for the very top. Never use indexes.
 - Section ids you use must exist in the current page, given after these rules. Never invent ids.
+
+DESIGN
+- The page has a "theme" object. Its JSON Schema:
+${JSON.stringify(z.toJSONSchema(themeSchema))}
+- To restyle the site (colours, fonts, corner radius, section spacing, page width, density), call edit_page with one op: {op:"update_theme", props: <the complete theme object>}. Copy the current theme from the page JSON and change only the fields the owner asked for. Colours are hex strings; headingFont and bodyFont are one of "sans", "serif", "slab", "mono", "rounded"; density is "comfortable" or "compact".
+- Each section may have a "style": {align:"start"|"center", background:"default"|"subtle"|"accent"}. Change one with {op:"update_section_style", sectionId, style}.
 
 ASK OR ACT
 - Act. Every change is undoable, so make the change now rather than asking questions. Ask only when you genuinely cannot tell what they want.

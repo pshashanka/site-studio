@@ -1,8 +1,9 @@
 import { deepEqual } from './deepEqual';
 import { sectionLabel } from './registry';
+import { normalizeStyle, type SectionStyle, type Theme } from './theme';
 import type { Changeset, Props, SectionSnapshot } from './types';
 
-type Diffable = Pick<Changeset, 'ops' | 'before' | 'after'>;
+type Diffable = Pick<Changeset, 'ops' | 'before' | 'after'> & Partial<Pick<Changeset, 'themeBefore' | 'themeAfter'>>;
 type Obj = Record<string, unknown>;
 
 /**
@@ -10,10 +11,12 @@ type Obj = Record<string, unknown>;
  *   "Hours · Mon: 07:00–15:00 → Closed"
  *   "Menu · Apple pie: price 4.50 → [price?]"
  *   "Added section: Holiday Pie Pre-orders"
+ *   "Design · Accent: #8a4b2a → #2f6b3c"
  */
 export function describeChangeset(changeset: Diffable): string[] {
   const moved = new Set(changeset.ops.flatMap((op) => (op.op === 'move_section' ? [op.sectionId] : [])));
   const lines: string[] = [];
+  if (changeset.themeBefore && changeset.themeAfter) lines.push(...describeTheme(changeset.themeBefore, changeset.themeAfter));
   for (const id of Object.keys(changeset.after)) {
     const before = changeset.before[id];
     const after = changeset.after[id]!;
@@ -23,6 +26,9 @@ export function describeChangeset(changeset: Diffable): string[] {
       lines.push(`Removed section: ${titleOf(before)}`);
     } else if (before?.exists && after.exists) {
       lines.push(...diffProps(sectionLabel(after.type!), before.props!, after.props!));
+      if (!deepEqual(before.style, after.style)) {
+        lines.push(`${sectionLabel(after.type!)} · Layout: ${describeStyle(before.style)} → ${describeStyle(after.style)}`);
+      }
       if (moved.has(id)) lines.push(`Moved section: ${titleOf(after)}`);
     }
   }
@@ -170,4 +176,47 @@ function unionKeys(a: Obj, b: Obj): string[] {
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// Theme and layout ----------------------------------------------------------
+
+const THEME_LABEL: Record<string, string> = {
+  accent: 'Accent',
+  background: 'Background',
+  surface: 'Surface',
+  surface2: 'Surface tint',
+  text: 'Text',
+  muted: 'Muted text',
+  headingFont: 'Heading font',
+  bodyFont: 'Body font',
+  radius: 'Corner radius',
+  gap: 'Section gap',
+  maxWidth: 'Max width',
+  density: 'Density',
+};
+
+const FONT_NAMES: Record<string, string> = { sans: 'Sans', serif: 'Serif', slab: 'Slab', mono: 'Mono', rounded: 'Rounded' };
+
+function describeTheme(before: Theme, after: Theme): string[] {
+  const lines: string[] = [];
+  for (const key of Object.keys(after) as (keyof Theme)[]) {
+    const a = before[key];
+    const b = after[key];
+    if (deepEqual(a, b)) continue;
+    lines.push(`Design · ${THEME_LABEL[key] ?? key}: ${themeValue(a, key)} → ${themeValue(b, key)}`);
+  }
+  return lines;
+}
+
+function themeValue(value: unknown, key: string): string {
+  if (key === 'radius' || key === 'gap' || key === 'maxWidth') return `${value}px`;
+  if (key === 'headingFont' || key === 'bodyFont') return FONT_NAMES[String(value)] ?? String(value);
+  return String(value);
+}
+
+function describeStyle(style: SectionStyle | null | undefined): string {
+  const s = normalizeStyle(style);
+  const parts = [s.background === 'default' ? 'default' : s.background];
+  if (s.align === 'center') parts.push('centered');
+  return parts.join(', ');
 }

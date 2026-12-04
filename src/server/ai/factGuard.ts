@@ -189,7 +189,7 @@ class Facts {
   }
 }
 
-const SKIP_KEYS = new Set(['id', 'src']);
+const SKIP_KEYS = new Set(['id', 'src', 'href']);
 
 function structuredKind(key: string): FactKind | null {
   switch (key) {

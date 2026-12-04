@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { SEED_PAGE_ID, seedPage, type Changeset, type Page } from '../shared';
+import { normalizeChangeset, normalizePage, SEED_PAGE_ID, seedPage, type Changeset, type Page } from '../shared';
 
 export const DEFAULT_DB_PATH = './data/site-studio.db';
 
@@ -97,7 +97,7 @@ export class Store {
   getPage(): Page {
     const row = this.db.prepare('SELECT doc_json FROM pages WHERE id = ?').get(this.pageId) as { doc_json: string } | undefined;
     if (!row) throw new Error('Page not found; database is not seeded');
-    return JSON.parse(row.doc_json) as Page;
+    return normalizePage(JSON.parse(row.doc_json) as Page);
   }
 
   /** Atomically writes the new page and records the changeset (and idempotency key, if any). */
@@ -118,7 +118,7 @@ export class Store {
 
   getChangeset(id: string): Changeset | undefined {
     const row = this.db.prepare('SELECT json FROM changesets WHERE id = ?').get(id) as { json: string } | undefined;
-    return row && (JSON.parse(row.json) as Changeset);
+    return row && normalizeChangeset(JSON.parse(row.json) as Changeset);
   }
 
   /** The changeset previously stored for this client idempotency key, if any. */
@@ -132,7 +132,7 @@ export class Store {
   /** Newest first. */
   listChangesets(limit = 500): Changeset[] {
     const rows = this.db.prepare('SELECT json FROM changesets ORDER BY rowid DESC LIMIT ?').all(limit) as { json: string }[];
-    return rows.map((r) => JSON.parse(r.json) as Changeset);
+    return rows.map((r) => normalizeChangeset(JSON.parse(r.json) as Changeset));
   }
 
   addMessage(id: string, role: ChatRole, content: ChatContent, createdAt: string): ChatMessage {

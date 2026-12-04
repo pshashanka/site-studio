@@ -526,3 +526,30 @@ describe('demo-mode fixtures (mock provider, full pipeline)', () => {
     expect(req.tools.map((t) => t.name)).toEqual(['edit_page', 'undo_changeset']);
   });
 });
+
+describe('verification', () => {
+  it('flags leftover prose when an edit closes a day without fixing it', async () => {
+    const llm = new FakeLLM(() => edit('Closed Mondays.', [monClosed]));
+    const app = await startApp(llm);
+    const { body } = await app.chat('we are closed Mondays now');
+    const days = section(await app.page(), 'sec_hours').props.days as Record<string, { closed: boolean }>;
+    expect(days.mon!.closed).toBe(true);
+    expect(body.reply).toMatch(/Heads up/);
+    expect(body.reply).toMatch(/About section still says/);
+  });
+
+  it('runs the reviewer pass when verify is on, retrying once on rejection', async () => {
+    const llm = new FakeLLM((_req, n) => {
+      if (n === 1) return edit('Set the subheadline.', [setHero('Fake news.')]);
+      if (n === 2) return say("Don't invent a slogan.");
+      if (n === 3) return edit('Set the subheadline.', [setHero('Fresh bread.')]);
+      return say('OK');
+    });
+    const app = await startApp(llm, { verify: true });
+    const { body } = await app.chat('update the hero');
+    expect(llm.calls).toHaveLength(4);
+    expect(body.reply).toBe('Set the subheadline.');
+    expect(section(await app.page(), 'sec_hero').props.subheadline).toBe('Fresh bread.');
+    expect(body.changeset.source).toBe('ai');
+  });
+});

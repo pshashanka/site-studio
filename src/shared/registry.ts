@@ -8,6 +8,11 @@ import { gallerySection } from './sections/gallery';
 import { hoursSection } from './sections/hours';
 import { contactSection } from './sections/contact';
 import { announcementSection } from './sections/announcement';
+import { featuresSection } from './sections/features';
+import { ctaSection } from './sections/cta';
+import { testimonialsSection } from './sections/testimonials';
+import { faqSection } from './sections/faq';
+import { a2uiSection } from './sections/a2ui';
 
 /**
  * The single list of section types. Adding one = a new module in ./sections plus one line here;
@@ -21,6 +26,11 @@ export const sectionRegistry = {
   hours: hoursSection,
   contact: contactSection,
   announcement: announcementSection,
+  features: featuresSection,
+  cta: ctaSection,
+  testimonials: testimonialsSection,
+  faq: faqSection,
+  a2ui: a2uiSection,
 } satisfies { [K: string]: SectionModule };
 
 export type SectionType = keyof typeof sectionRegistry;

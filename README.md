@@ -2,6 +2,13 @@
 
 A chat-driven editor for a small business website. You edit by hand or ask an assistant ("we are closed Mondays now"); every change is undoable. Built with React, Express, SQLite and TypeScript. Phone first.
 
+## What you can change
+
+- **Content** — 12 section types: hero, about, menu, gallery, hours, contact, announcement, features, call to action, testimonials, FAQ, and an **A2UI block** for composing your own layout from components (rows, columns, cards, stats, buttons, lists and more).
+- **Design** — open **Design** (top right) to change the accent, background, card, tint, text and muted colours, pick heading and body fonts, and tune corner radius, section spacing, page width and density. Colour presets are one tap.
+- **Per-section layout** — select a section and tap **Style** to centre it and give it a default, subtle or accent background.
+- Everything — including design and layout changes — is undoable, by hand or by asking the assistant.
+
 ## Try it in 60 seconds
 
 Requires **Node 22.13 or newer** (uses the built-in `node:sqlite`; Node prints an `ExperimentalWarning: SQLite` line on startup, which is expected).
@@ -36,6 +43,7 @@ npm run dev         # API on :3000, web app on http://localhost:3000 (Vite HMR o
 npm test            # unit and integration tests (Vitest)
 npm run e2e         # two Playwright flows at 390x844, mock mode, fresh database
 npm run eval        # AI evals against a real provider (needs a key); writes EVALS.md
+npm run eval:guards # offline verifier evals (no key); writes EVALS_GUARDS.md
 npm run reset       # wipe the database and reseed Maple Street Bakery
 ```
 
@@ -55,6 +63,7 @@ Set in `.env` (see `.env.example`). Without `.env`, the defaults apply.
 | `LLM_MODEL` | `claude-sonnet-5-5` (Anthropic); `gpt-5.5` (OpenAI) | Model **name** for the chosen provider — not the provider name. Leave empty to use the default above; set it only to a model your key has access to (e.g. `gpt-4.1`). |
 | `PORT` | `3000` | HTTP port for local runs. With Docker the container always listens on 3000; `PORT` in `.env` changes only the host side of the mapping (`${PORT:-3000}:3000`). |
 | `LLM_TIMEOUT_MS` | `60000` | Abort limit for one model call. A timeout shows as "the assistant is busy". |
+| `LLM_VERIFY` | `0` | `1` enables a second, reviewer model pass that checks a planned edit before it is committed (real providers only; costs one extra call per edit). |
 | `DB_PATH` | `./data/site-studio.db` | SQLite file. Docker mounts `./data`. |
 
 A key that is present but invalid is reported as an error in the chat. It never silently falls back to Demo mode.
@@ -74,10 +83,11 @@ src/web/      React + Vite phone UI, talks to /api
 - Hand edits and AI edits are both changesets of ops, applied by the same reducer.
 - The server is authoritative (page, changesets and chat in SQLite). Saves carry section revisions; stale ones are rejected with 409.
 - A batch that would remove more than half the sections is held by the server, which asks the owner and applies it only on the next turn after she replies (never because the model asked something).
-- The AI pipeline pins the base revision before the model call, runs Zod validation and the fact guard, then applies or rejects the batch as a whole.
+- The AI turn is a small typed **state graph** ([graph.ts](src/server/ai/graph.ts)) — nodes for the model call, routing, feedback and commit, with bounded loops — in the spirit of LangGraph but dependency-free.
+- Each turn pins the base revision, runs Zod validation, a rebase check, the fact guard, and a **consistency verification** (hours-vs-prose) before committing the batch as a whole. With `LLM_VERIFY=1` a reviewer model pass is added.
 - Undo is a new all-or-nothing changeset. Undoing an older change is refused, with a prompt, if the touched sections changed since.
 
-Design details: [docs/PLAN.md](docs/PLAN.md).
+Design details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (with diagrams) and [docs/PLAN.md](docs/PLAN.md).
 
 ## Known limitations
 

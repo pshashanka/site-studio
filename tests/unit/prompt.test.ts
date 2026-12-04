@@ -8,10 +8,17 @@ describe('edit_page tool schema', () => {
   const tool = TOOLS.find((t) => t.name === 'edit_page')!;
   const ops = (tool.inputSchema.properties as Record<string, any>).ops;
 
-  it('types every op as a oneOf of the four op shapes', () => {
+  it('types every op as a oneOf of the six op shapes', () => {
     expect(ops.type).toBe('array');
     const shapes: any[] = ops.items.oneOf;
-    expect(shapes.map((s) => s.properties.op.const).sort()).toEqual(['add_section', 'move_section', 'remove_section', 'update_section']);
+    expect(shapes.map((s) => s.properties.op.const).sort()).toEqual([
+      'add_section',
+      'move_section',
+      'remove_section',
+      'update_section',
+      'update_section_style',
+      'update_theme',
+    ]);
     expect(shapes.find((s) => s.properties.op.const === 'add_section').required).toEqual(['op', 'type', 'props', 'afterSectionId']);
   });
 

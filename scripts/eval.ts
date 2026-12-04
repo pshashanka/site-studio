@@ -1,5 +1,5 @@
 /**
- * AI evals: ~10 prompts x 3 runs against the REAL configured provider.
+ * AI evals: ~13 prompts x 3 runs against the REAL configured provider.
  * Usage: set a key in .env, then `npm run eval`. Writes EVALS.md.
  * Each run starts from a fresh in-memory database seeded with Maple Street Bakery.
  * Structural assertions only; "warmer" is judged by a human (the report says so).
@@ -172,6 +172,44 @@ const cases: Case[] = [
       ...expectThat(deepEqual(r.store.getPage().sections, r.seed.sections), 'page changed'),
       ...expectThat(/8/.test(r.turns[0]!.reply), 'reply does not mention 8'),
     ],
+  },
+  {
+    name: '"make the page green" (theme change)',
+    messages: ['make the page green'],
+    check: (r) => {
+      const p = r.store.getPage();
+      return [
+        ...expectThat(p.themeRev > r.seed.themeRev, 'themeRev did not move'),
+        ...expectThat(!deepEqual(p.theme, r.seed.theme), 'theme did not change'),
+        ...expectThat(p.theme.accent.toLowerCase() !== r.seed.theme.accent.toLowerCase(), 'accent colour did not change'),
+        ...only(r, []),
+      ];
+    },
+  },
+  {
+    name: '"center the menu section" (per-section style)',
+    messages: ['center the menu section'],
+    check: (r) => {
+      const menu = section(r.store.getPage(), 'sec_menu');
+      return [
+        ...expectThat(menu?.style?.align === 'center', `menu align is ${String(menu?.style?.align)}`),
+        ...only(r, ['sec_menu']),
+      ];
+    },
+  },
+  {
+    name: '"add a features section with three features"',
+    messages: ['add a features section with three features'],
+    check: (r) => {
+      const p = r.store.getPage();
+      const added = p.sections.filter((s) => !section(r.seed, s.id));
+      const features = added.find((s) => s.type === 'features');
+      return [
+        ...expectThat(features !== undefined, 'no features section added'),
+        ...expectThat((features?.props.features as unknown[] | undefined)?.length === 3, `expected 3 features, got ${(features?.props.features as unknown[] | undefined)?.length}`),
+        ...only(r, added.map((s) => s.id)),
+      ];
+    },
   },
 ];
 

@@ -50,8 +50,8 @@ export interface TestApp {
 
 const open: TestApp[] = [];
 
-export async function startApp(llm: LLMProvider, opts: { timeoutMs?: number } = {}): Promise<TestApp> {
-  const app = createApp({ db: openDb(':memory:'), llm, timeoutMs: opts.timeoutMs });
+export async function startApp(llm: LLMProvider, opts: { timeoutMs?: number; verify?: boolean } = {}): Promise<TestApp> {
+  const app = createApp({ db: openDb(':memory:'), llm, timeoutMs: opts.timeoutMs, verify: opts.verify });
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });

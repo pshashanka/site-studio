@@ -14,6 +14,8 @@ export interface AppDeps {
   timeoutMs?: number;
   now?: () => Date;
   onUsage?: (u: TokenUsage) => void;
+  /** Opt-in reviewer pass before AI edits are committed. */
+  verify?: boolean;
 }
 
 export const MAX_CHAT_CHARS = 2000;
@@ -23,6 +25,7 @@ const changesetBody = z.object({
   baseVersion: z.number().int(),
   sectionRevs: z.record(z.string(), z.number().int()),
   orderRev: z.number().int(),
+  themeRev: z.number().int().optional(),
   summary: z.string().max(300).optional(),
   ops: opsSchema,
 });
@@ -30,7 +33,7 @@ const undoBody = z.object({ force: z.boolean().optional() }).default({});
 const chatBody = z.object({ message: z.string().trim().min(1).max(MAX_CHAT_CHARS), baseVersion: z.number().int().optional() });
 
 /** The JSON API only. index.ts adds static hosting. */
-export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage }: AppDeps) {
+export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage, verify }: AppDeps) {
   const store = new Store(db);
   const idGen = randomIdGen('s');
   const csId = randomIdGen('cs');
@@ -52,7 +55,7 @@ export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage 
   app.post('/api/changesets', (req, res) => {
     const body = changesetBody.safeParse(req.body);
     if (!body.success) return void res.status(400).json({ error: 'invalid_request', issues: issues(body.error) });
-    const { changesetId, baseVersion, sectionRevs, orderRev, summary, ops } = body.data;
+    const { changesetId, baseVersion, sectionRevs, orderRev, themeRev, summary, ops } = body.data;
 
     // Idempotent: a retry of an already-applied changeset gets the same answer.
     const replay = store.getByAppliedKey(changesetId);
@@ -60,7 +63,7 @@ export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage 
     if (store.getChangeset(changesetId)) return void res.status(400).json({ error: 'invalid_request', issues: ['changesetId is already in use'] });
 
     const page = store.getPage();
-    const check = canApply(page, { sectionRevs, orderRev }, ops as Op[]);
+    const check = canApply(page, { sectionRevs, orderRev, themeRev }, ops as Op[]);
     if (!check.ok) {
       return void res.status(409).json({
         page,
@@ -121,7 +124,7 @@ export function createApp({ db, llm, timeoutMs, now = () => new Date(), onUsage 
     const body = chatBody.safeParse(req.body);
     if (!body.success) return void res.status(400).json({ error: 'invalid_request', issues: issues(body.error) });
     try {
-      const out = await runChat({ store, llm, timeoutMs, now, onUsage }, body.data.message);
+      const out = await runChat({ store, llm, timeoutMs, now, onUsage, verify }, body.data.message);
       res.json({ ...out, messages: out.messages.map(publicMessage) });
     } catch (err) {
       next(err);
@@ -162,12 +165,21 @@ function issues(error: z.ZodError): string[] {
 
 /** "Edited Hours", "Added Announcement, removed Gallery": a hand edit's summary, from its ops. */
 function defaultSummary(page: ReturnType<Store['getPage']>, ops: Op[]): string {
-  const verbs = { update_section: 'Edited', add_section: 'Added', remove_section: 'Removed', move_section: 'Moved' } as const;
+  const verbs = { update_section: 'Edited', add_section: 'Added', remove_section: 'Removed', move_section: 'Moved', update_section_style: 'Restyled' } as const;
   const parts = new Map<string, Set<string>>();
   for (const o of ops) {
-    const type = o.op === 'add_section' ? o.type : (page.sections.find((s) => s.id === o.sectionId)?.type ?? 'section');
-    const labels = parts.get(verbs[o.op]) ?? new Set<string>();
-    parts.set(verbs[o.op], labels.add(sectionLabel(type)));
+    let label: string;
+    let verb: string;
+    if (o.op === 'update_theme') {
+      label = 'site design';
+      verb = 'Updated';
+    } else {
+      const type = o.op === 'add_section' ? o.type : (page.sections.find((s) => s.id === o.sectionId)?.type ?? 'section');
+      label = sectionLabel(type);
+      verb = verbs[o.op];
+    }
+    const labels = parts.get(verb) ?? new Set<string>();
+    parts.set(verb, labels.add(label));
   }
   return [...parts].map(([verb, labels], i) => `${i === 0 ? verb : verb.toLowerCase()} ${[...labels].join(', ')}`).join(', ');
 }

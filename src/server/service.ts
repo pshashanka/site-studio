@@ -4,6 +4,7 @@ import {
   createChangeset,
   describeChangeset,
   sectionLabel,
+  THEME_KEY,
   type Changeset,
   type IdGen,
   type Op,
@@ -14,6 +15,7 @@ import type { Store } from './db';
 /** Names the sections involved, from the live page or (for removed ones) the changeset snapshots. */
 export function sectionLabels(ids: string[], page: Page, ...changesets: Changeset[]): string[] {
   return ids.map((id) => {
+    if (id === THEME_KEY) return 'Site design';
     const live = page.sections.find((s) => s.id === id);
     if (live) return sectionLabel(live.type);
     for (const cs of changesets) {

@@ -1,4 +1,5 @@
 import type { Page, SectionSnapshot, SnapshotMap } from './types';
+import { normalizeStyle } from './theme';
 
 const ABSENT: SectionSnapshot = {
   exists: false,
@@ -6,6 +7,7 @@ const ABSENT: SectionSnapshot = {
   schemaVersion: null,
   rev: null,
   props: null,
+  style: null,
   afterSectionId: null,
   index: null,
 };
@@ -20,6 +22,7 @@ export function snapshotSection(page: Page, sectionId: string): SectionSnapshot 
     schemaVersion: s.schemaVersion,
     rev: s.rev,
     props: structuredClone(s.props),
+    style: normalizeStyle(s.style),
     afterSectionId: index === 0 ? null : page.sections[index - 1]!.id,
     index,
   };

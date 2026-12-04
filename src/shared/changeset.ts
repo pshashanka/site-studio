@@ -8,12 +8,18 @@ export function createChangeset(args: {
   source: ChangeSource;
   summary: string;
   ops: Op[];
-  result: Pick<ApplyResult, 'before' | 'after'>;
+  result: Pick<ApplyResult, 'before' | 'after' | 'themeBefore' | 'themeAfter'>;
   baseVersion: number;
   createdAt: string;
   undoes?: string;
 }): Changeset {
   const { result, ...rest } = args;
   const { undoes, ...fields } = rest;
-  return { ...fields, before: result.before, after: result.after, ...(undoes ? { undoes } : {}) };
+  return {
+    ...fields,
+    before: result.before,
+    after: result.after,
+    ...(result.themeBefore ? { themeBefore: result.themeBefore, themeAfter: result.themeAfter } : {}),
+    ...(undoes ? { undoes } : {}),
+  };
 }

@@ -1,4 +1,5 @@
 import type { Page, Section } from './types';
+import { DEFAULT_THEME } from './theme';
 
 export const SEED_PAGE_ID = 'page_main';
 
@@ -14,6 +15,8 @@ export function seedPage(): Page {
     id: SEED_PAGE_ID,
     version: 1,
     orderRev: 1,
+    themeRev: 1,
+    theme: { ...DEFAULT_THEME },
     sections: [
       section('sec_hero', 'hero', {
         headline: 'Maple Street Bakery',

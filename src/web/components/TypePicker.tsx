@@ -10,6 +10,11 @@ const HINTS: Record<SectionType, string> = {
   hours: 'When you are open',
   contact: 'Address, phone and email',
   announcement: 'A notice, like holiday pre-orders',
+  features: 'A grid of what makes you special',
+  cta: 'A button that asks visitors to act',
+  testimonials: 'Quotes from happy customers',
+  faq: 'Questions and answers',
+  a2ui: 'A custom layout of A2UI components',
 };
 
 export function TypePicker() {

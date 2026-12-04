@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sectionStyleSchema } from './theme';
 
 /**
  * Validates ops coming from outside (HTTP clients, model tool calls).
@@ -13,6 +14,8 @@ export const opSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('add_section'), type: z.string().min(1), props, afterSectionId: anchor }),
   z.strictObject({ op: z.literal('remove_section'), sectionId: z.string().min(1) }),
   z.strictObject({ op: z.literal('move_section'), sectionId: z.string().min(1), afterSectionId: anchor }),
+  z.strictObject({ op: z.literal('update_theme'), props }),
+  z.strictObject({ op: z.literal('update_section_style'), sectionId: z.string().min(1), style: sectionStyleSchema }),
 ]);
 
 export const opsSchema = z.array(opSchema).min(1);

@@ -29,6 +29,6 @@ export function applyChanges(current: Props, base: Props, draft: Props): Props {
 
 /** Field-level lines describing what changed underneath an open sheet, e.g. "Hours · Mon: 07:00–15:00 → Closed". */
 export function describeRemoteChange(type: string, before: Props, after: Props): string[] {
-  const snap = (props: Props): SectionSnapshot => ({ exists: true, type, schemaVersion: 1, rev: 0, props, afterSectionId: null, index: 0 });
+  const snap = (props: Props): SectionSnapshot => ({ exists: true, type, schemaVersion: 1, rev: 0, props, style: null, afterSectionId: null, index: 0 });
   return describeChangeset({ ops: [], before: { section: snap(before) }, after: { section: snap(after) } });
 }
