@@ -189,7 +189,7 @@ class Facts {
   }
 }
 
-const SKIP_KEYS = new Set(['id', 'src', 'href']);
+const SKIP_KEYS = new Set(['id', 'src']);
 
 function structuredKind(key: string): FactKind | null {
   switch (key) {
@@ -272,6 +272,9 @@ function guardProps(props: Props, type: string, title: string, facts: Facts, bla
         return null;
       }
       if (SKIP_KEYS.has(key)) return node;
+      if (key === 'href') return guardHref(node, facts, (t) =>
+        blanked.push({ kind: t.kind, structured: false, sectionType: type, section: title, where: where(label, context, key), original: t.text }),
+      );
       return guardProse(node, facts, (t) =>
         blanked.push({ kind: t.kind, structured: false, sectionType: type, section: title, where: where(label, context, key), original: t.text }),
       );
@@ -295,6 +298,20 @@ function where(label: string, ctx: { name?: string; path: string }, key: string)
 
 function guardProse(text: string, facts: Facts, onBlank: (t: Token) => void): string {
   const failing = findProseTokens(text).filter((t) => !t.keys.some((k) => facts[t.kind].has(k)));
+  failing.forEach(onBlank);
+  let out = text;
+  for (const t of [...failing].reverse()) out = out.slice(0, t.start) + PLACEHOLDER_TOKEN + out.slice(t.end);
+  return out;
+}
+
+/**
+ * A link target is checked only for the facts it can smuggle: a phone inside
+ * `tel:` and an email inside `mailto:`. Other fact kinds are not link facts.
+ */
+function guardHref(text: string, facts: Facts, onBlank: (t: Token) => void): string {
+  const failing = findProseTokens(text)
+    .filter((t) => t.kind === 'phone' || t.kind === 'email')
+    .filter((t) => !t.keys.some((k) => facts[t.kind].has(k)));
   failing.forEach(onBlank);
   let out = text;
   for (const t of [...failing].reverse()) out = out.slice(0, t.start) + PLACEHOLDER_TOKEN + out.slice(t.end);

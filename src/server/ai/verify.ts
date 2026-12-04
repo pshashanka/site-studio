@@ -1,5 +1,5 @@
 import { sectionLabel, type Op, type Page } from '../../shared';
-import type { LLMProvider } from '../llm/types';
+import type { LLMProvider, TokenUsage } from '../llm/types';
 
 /**
  * Deterministic post-edit verifications plus an optional model reviewer.
@@ -81,7 +81,7 @@ export function describeConsistency(issues: ConsistencyIssue[]): string | null {
 
 // --- Optional model reviewer -------------------------------------------------
 
-const VERIFY_SYSTEM = `You are a careful reviewer for a small-business website editor. You are given the owner's request, the assistant's planned summary, and the planned edit ops. Reply with exactly "OK" when the edit correctly and safely does what the owner asked and invents no facts (prices, times, phone numbers, emails, addresses, dates). Otherwise reply with one short, concrete problem per line. Never propose edits; only review.`;
+const VERIFY_SYSTEM = `You are a careful reviewer for a small-business website editor. You are given the owner's request, the assistant's planned summary, and the planned edit ops. If the edit correctly and safely does what the owner asked and invents no facts (prices, times, phone numbers, emails, addresses, dates), reply with exactly the two letters OK and nothing else. Otherwise reply with one short, concrete problem per line. Never propose edits; only review.`;
 
 export interface VerifyResult {
   ok: boolean;
@@ -93,6 +93,7 @@ export async function verifyOps(
   llm: LLMProvider,
   input: { ops: Op[]; summary: string; message: string },
   timeoutMs: number,
+  onUsage?: (u: TokenUsage) => void,
 ): Promise<VerifyResult> {
   const ac = new AbortController();
   let timer: NodeJS.Timeout | undefined;
@@ -115,9 +116,10 @@ export async function verifyOps(
       }),
       timeout,
     ]);
+    if (res.usage) onUsage?.(res.usage);
     const text = (res.text ?? '').trim();
     if (!text) return { ok: false, problems: ['The reviewer returned no verdict.'] };
-    if (/^(ok|okay|approved|no issues|looks good|fine)\b/i.test(text)) return { ok: true, problems: [] };
+    if (/^ok$/i.test(text)) return { ok: true, problems: [] };
     return {
       ok: false,
       problems: text

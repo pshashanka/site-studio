@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { bodyText, itemId, LIMITS, titleText, type SectionModule } from './common';
+import { bodyText, itemId, LIMITS, linkHref, titleText, type SectionModule } from './common';
 
 /**
  * An A2UI-inspired component tree: a small catalogue of layout and content
@@ -106,7 +106,7 @@ const a2uiNode: z.ZodType<A2UINode> = z.lazy(() =>
     z.strictObject({
       id: itemId,
       component: z.literal('button'),
-      props: z.strictObject({ label: z.string().max(LIMITS.name), href: z.string().max(LIMITS.fact * 5), variant: z.enum(['primary', 'secondary']) }),
+      props: z.strictObject({ label: z.string().max(LIMITS.name), href: linkHref, variant: z.enum(['primary', 'secondary']) }),
     }),
     z.strictObject({
       id: itemId,
@@ -136,9 +136,9 @@ export const A2UI_PRESETS: { name: string; build: () => A2UINode[] }[] = [
     build: () => [
       node('row', {
         children: [
-          node('stat', { value: '7', label: 'Days a week' }),
-          node('stat', { value: '5:00 am', label: 'First bake' }),
-          node('stat', { value: '2012', label: 'Since' }),
+          node('stat', { value: '', label: '' }),
+          node('stat', { value: '', label: '' }),
+          node('stat', { value: '', label: '' }),
         ],
       }),
     ],

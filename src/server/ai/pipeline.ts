@@ -293,7 +293,7 @@ async function handleEdit(calls: ToolCall[], text: string | undefined, ctx: Ctx)
   let latest = current;
   if (ctx.verify && !ctx.llm.demoMode) {
     try {
-      const verdict = await verifyOps(ctx.llm, { ops: guarded.ops, summary, message }, ctx.timeoutMs ?? modelTimeoutMs());
+      const verdict = await verifyOps(ctx.llm, { ops: guarded.ops, summary, message }, ctx.timeoutMs ?? modelTimeoutMs(), ctx.onUsage);
       if (!verdict.ok) {
         return { kind: 'retry', errors: verdict.problems.length ? verdict.problems.map((p) => `Reviewer: ${p}`) : ['The reviewer rejected the edit.'] };
       }

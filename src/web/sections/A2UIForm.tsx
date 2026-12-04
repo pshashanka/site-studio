@@ -79,7 +79,7 @@ function NodeEditor({ node, onChange }: { node: A2UINode; onChange(next: A2UINod
         {node.component === 'button' && (
           <>
             <Field label="Button text" value={node.props.label} onChange={(label) => setProps({ label })} />
-            <Field label="Link" value={node.props.href} onChange={(href) => setProps({ href })} />
+            <Field label="Link" placeholder="https://, mailto:, tel: or #" value={node.props.href} onChange={(href) => setProps({ href })} />
             <label className="field">
               <span className="field-label">Style</span>
               <select value={node.props.variant} onChange={(e) => setProps({ variant: e.target.value })}>

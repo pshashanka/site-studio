@@ -30,3 +30,12 @@ export const protectedText = z.string().min(1).max(LIMITS.fact).nullable();
 
 /** "HH:MM", 24h. */
 export const timeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM');
+
+/**
+ * A link target. Only non-executable schemes are allowed: https:, mailto:, tel:
+ * and in-page anchors (#). Empty means "no link yet".
+ */
+export const linkHref = z
+  .string()
+  .max(LIMITS.fact * 5)
+  .refine((v) => v === '' || /^(https:\/\/|mailto:|tel:|#)/i.test(v), 'link must start with https://, mailto:, tel: or #');

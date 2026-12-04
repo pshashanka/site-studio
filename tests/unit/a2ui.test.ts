@@ -29,6 +29,20 @@ describe('a2ui section', () => {
     }
   });
 
+  it('the Stats row preset starts empty, never inventing facts', () => {
+    const stats = A2UI_PRESETS.find((p) => p.name === 'Stats row')!.build();
+    const row = stats[0]!;
+    expect(row.component).toBe('row');
+    if (row.component !== 'row') return;
+    expect(row.props.children).toHaveLength(3);
+    for (const child of row.props.children) {
+      if (child.component === 'stat') {
+        expect(child.props.value).toBe('');
+        expect(child.props.label).toBe('');
+      }
+    }
+  });
+
   it('accepts a valid nested tree', () => {
     const tree: A2UINode[] = [
       { id: 'r', component: 'row', props: { children: [{ id: 't', component: 'text', props: { text: 'hi' } }] } },
@@ -40,6 +54,16 @@ describe('a2ui section', () => {
   it('rejects unknown components and invalid props', () => {
     expect(a2uiSection.schema.safeParse({ heading: 'H', nodes: [{ id: 'x', component: 'video', props: {} }] }).success).toBe(false);
     expect(a2uiSection.schema.safeParse({ heading: 'H', nodes: [{ id: 'x', component: 'stat', props: { value: 5, label: 'x' } }] }).success).toBe(false);
+  });
+
+  it('button links only accept https:, mailto:, tel: and #', () => {
+    const button = (href: string) => ({ id: 'x', component: 'button', props: { label: 'Go', href, variant: 'primary' } });
+    for (const href of ['https://example.com', 'mailto:a@b.co', 'tel:+15551234567', '#menu']) {
+      expect(a2uiSection.schema.safeParse({ heading: 'H', nodes: [button(href)] }).success, href).toBe(true);
+    }
+    for (const href of ['javascript:alert(1)', 'http://example.com', 'data:text/html,hi']) {
+      expect(a2uiSection.schema.safeParse({ heading: 'H', nodes: [button(href)] }).success, href).toBe(false);
+    }
   });
 
   it('assigns fresh ids to nested nodes on add, keeping no stale cross-references', () => {

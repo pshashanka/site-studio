@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { LIMITS, titleText, type SectionModule } from './common';
+import { LIMITS, linkHref, titleText, type SectionModule } from './common';
 
 const schema = z.strictObject({
   heading: titleText,
   body: z.string().max(LIMITS.line),
   buttonLabel: z.string().max(LIMITS.name),
-  buttonHref: z.string().max(LIMITS.fact * 5),
+  buttonHref: linkHref,
 });
 
 export const ctaSection = {

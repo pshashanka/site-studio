@@ -76,6 +76,12 @@ describe('verifyOps (model reviewer)', () => {
     expect(await verifyOps(new FakeReviewer('OK'), { ops: [], summary: 'x', message: 'y' }, 1000)).toEqual({ ok: true, problems: [] });
   });
 
+  it('rejects a reply that starts with OK but continues', async () => {
+    const result = await verifyOps(new FakeReviewer('OK, but the price is wrong'), { ops: [], summary: 'x', message: 'y' }, 1000);
+    expect(result.ok).toBe(false);
+    expect(result.problems.length).toBeGreaterThan(0);
+  });
+
   it('parses a list of problems', async () => {
     const result = await verifyOps(new FakeReviewer('- invents a price\n2. edits the wrong section'), { ops: [], summary: '', message: '' }, 1000);
     expect(result.ok).toBe(false);
@@ -86,5 +92,19 @@ describe('verifyOps (model reviewer)', () => {
     const result = await verifyOps(new FakeReviewer(''), { ops: [], summary: '', message: '' }, 1000);
     expect(result.ok).toBe(false);
     expect(result.problems.length).toBeGreaterThan(0);
+  });
+
+  it('reports the reviewer token usage through onUsage', async () => {
+    const usages: { inputTokens: number; outputTokens: number }[] = [];
+    class Metered implements LLMProvider {
+      readonly name = 'anthropic' as const;
+      readonly model = 'fake';
+      readonly demoMode = false;
+      async complete(): Promise<LLMResponse> {
+        return { text: 'OK', toolCalls: [], usage: { inputTokens: 123, outputTokens: 4 } };
+      }
+    }
+    await verifyOps(new Metered(), { ops: [], summary: 'x', message: 'y' }, 1000, (u) => usages.push(u));
+    expect(usages).toEqual([{ inputTokens: 123, outputTokens: 4 }]);
   });
 });

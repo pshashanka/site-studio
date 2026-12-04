@@ -248,3 +248,48 @@ describe('fact guard: scope', () => {
     expect(guard(ops, '').ops).toEqual(ops);
   });
 });
+
+describe('fact guard: link targets (href)', () => {
+  const cta = (buttonHref: string): Op => ({
+    op: 'add_section',
+    type: 'cta',
+    afterSectionId: 'sec_hero',
+    props: { heading: 'Order ahead', body: '', buttonLabel: 'Call us', buttonHref },
+  });
+  const a2uiButton = (href: string): Op => ({
+    op: 'add_section',
+    type: 'a2ui',
+    afterSectionId: 'sec_hero',
+    props: { heading: 'Custom', nodes: [{ id: 'x', component: 'button', props: { label: 'Go', href, variant: 'primary' } }] },
+  });
+  const hrefOf = (ops: Op[]) => {
+    const first = ops[0]!;
+    if (first.op === 'add_section') {
+      const props = first.props as { buttonHref?: string; nodes?: { component: string; props: { href?: string } }[] };
+      return props.buttonHref ?? props.nodes?.[0]?.props.href;
+    }
+    return undefined;
+  };
+
+  it('blanks an invented phone inside a tel: link', () => {
+    const out = guard([cta('tel:+15035559876')], 'add a call button');
+    expect(out.blanked.map((b) => b.kind)).toContain('phone');
+    expect(hrefOf(out.ops)).toBe('tel:[?]');
+  });
+
+  it('blanks an invented email inside a mailto: link', () => {
+    const out = guard([a2uiButton('mailto:orders@fakebakery.com')], 'add an email button');
+    expect(out.blanked.map((b) => b.kind)).toContain('email');
+    expect(hrefOf(out.ops)).toBe('mailto:[?]');
+  });
+
+  it('keeps a phone or email that is already on the page', () => {
+    expect(guard([cta('tel:+15035550142')], 'add a call button').blanked).toEqual([]);
+    expect(guard([a2uiButton('mailto:hello@maplestreetbakery.example')], 'add an email button').blanked).toEqual([]);
+  });
+
+  it('leaves https: and # links untouched', () => {
+    expect(guard([a2uiButton('https://example.com/menu')], 'add a link').blanked).toEqual([]);
+    expect(guard([cta('#order')], 'add a link').blanked).toEqual([]);
+  });
+});
